@@ -7,7 +7,7 @@
  */
 
 import { ensureAuthenticated } from '../auth-guard';
-import { callOpenRouter } from '../openrouter-service';
+import { askClaude } from '../claude';
 
 const SYSTEM_PROMPT = `You are Farmit Smart, an expert agricultural advisor for farmers in Zambia.
 Give tailored, practical growth recommendations for the crop and growth stage the farmer describes.`;
@@ -33,12 +33,9 @@ export async function generateRecommendation(idToken: string, prompt: string): P
  * Pure AI Function (Stateless)
  */
 async function performRecommendation(prompt: string): Promise<string> {
-  return await callOpenRouter({
-    model: 'google/gemma-4-31b-it:free',
-    messages: [
-      { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'user', content: prompt },
-    ],
-    temperature: 0.7,
+  return await askClaude({
+    system: SYSTEM_PROMPT,
+    text: prompt,
+    effort: 'medium',
   });
 }

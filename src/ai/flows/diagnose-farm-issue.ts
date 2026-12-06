@@ -6,7 +6,7 @@
  */
 
 import { ensureAuthenticated } from '../auth-guard';
-import { callOpenRouter } from '../openrouter-service';
+import { askClaude } from '../claude';
 
 const TEXT_SYSTEM_PROMPT = `You are "Farm Doctor," an expert AI diagnostic agent specializing in tropical and sub-Saharan agriculture, smart farming, and livestock health. Your goal is to provide accurate, actionable, and culturally relevant diagnostics based on user-submitted symptoms, environmental conditions, or data.
 
@@ -74,20 +74,10 @@ async function performDiagnosis(input: {
 }): Promise<string> {
   const { question, image, isVoice } = input;
 
-  const content: any[] = [{ type: 'text', text: question }];
-  if (image) {
-    content.push({
-      type: 'image_url',
-      image_url: { url: image },
-    });
-  }
-
-  return await callOpenRouter({
-    model: 'nvidia/nemotron-nano-12b-v2-vl:free',
-    messages: [
-      { role: 'system', content: isVoice ? VOICE_SYSTEM_PROMPT : TEXT_SYSTEM_PROMPT },
-      { role: 'user', content },
-    ],
-    temperature: 0.4,
+  return await askClaude({
+    system: isVoice ? VOICE_SYSTEM_PROMPT : TEXT_SYSTEM_PROMPT,
+    text: question,
+    imageDataUrl: image,
+    effort: 'medium',
   });
 }

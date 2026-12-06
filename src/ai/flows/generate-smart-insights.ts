@@ -6,7 +6,7 @@
  */
 
 import { ensureAuthenticated } from '../auth-guard';
-import { callOpenRouter } from '../openrouter-service';
+import { askClaude } from '../claude';
 
 const TEXT_SYSTEM_PROMPT = `You are Farmit Smart, an expert agricultural advisor for farmers in Zambia.
 Answer the farmer's question with clear, concise, and actionable advice.`;
@@ -50,12 +50,9 @@ async function performSmartInsight(input: {
 }): Promise<string> {
   const { userQuestion, isVoice } = input;
 
-  return await callOpenRouter({
-    model: 'google/gemma-4-31b-it:free',
-    messages: [
-      { role: 'system', content: isVoice ? VOICE_SYSTEM_PROMPT : TEXT_SYSTEM_PROMPT },
-      { role: 'user', content: userQuestion },
-    ],
-    temperature: 0.7,
+  return await askClaude({
+    system: isVoice ? VOICE_SYSTEM_PROMPT : TEXT_SYSTEM_PROMPT,
+    text: userQuestion,
+    effort: 'low',
   });
 }
