@@ -3,6 +3,7 @@
 import { useAuth } from '@/hooks/use-auth';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
+import { PageLoader } from '@/components/page-loader';
 
 export default function RootPage() {
   const { user, loading } = useAuth();
@@ -18,9 +19,5 @@ export default function RootPage() {
     }
   }, [user, loading, router]);
 
-  return (
-    <div className="flex h-screen w-full items-center justify-center bg-background">
-      <div className="h-16 w-16 animate-spin rounded-full border-4 border-solid border-primary border-t-transparent"></div>
-    </div>
-  );
+  return <PageLoader />;
 }

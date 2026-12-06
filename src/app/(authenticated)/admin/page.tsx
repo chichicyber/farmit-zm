@@ -218,8 +218,8 @@ export default function AdminPage() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="flex items-center gap-2 text-3xl font-bold font-headline tracking-tight">
-            <Shield className="h-8 w-8 text-primary" />{' '}
+          <h1 className="flex items-center gap-3 text-3xl font-bold tracking-tight">
+            <span className="icon-tile h-12 w-12 bg-primary/10 text-primary [&_svg]:h-6 [&_svg]:w-6"><Shield /></span>
             {t('admin.title')}
           </h1>
           <p className="text-muted-foreground">{t('admin.description')}</p>

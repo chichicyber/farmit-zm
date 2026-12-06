@@ -56,7 +56,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { format, parseISO } from 'date-fns';
-import { Map, PlusCircle, Pencil, Trash2, Clock, CalendarCheck } from 'lucide-react';
+import { Map, PlusCircle, Rabbit, Pencil, Trash2, Clock, CalendarCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -210,7 +210,8 @@ export default function AnimalsPage() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold font-headline tracking-tight">
+          <h1 className="flex items-center gap-3 text-3xl font-bold tracking-tight">
+            <span className="icon-tile h-12 w-12 bg-primary/10 text-primary [&_svg]:h-6 [&_svg]:w-6"><Rabbit /></span>
             {t('animalTracking.title')}
           </h1>
           <p className="text-muted-foreground">

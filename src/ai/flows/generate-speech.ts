@@ -4,6 +4,7 @@ import { googleAi } from '@/ai/genkit';
 import { googleAI } from '@genkit-ai/google-genai';
 import { z } from 'zod';
 import wav from 'wav';
+import { ensureAuthenticated } from '../auth-guard';
 
 async function toWav(
   pcmData: Buffer,
@@ -70,6 +71,7 @@ const generateSpeechFlow = googleAi.defineFlow(
   }
 );
 
-export async function generateSpeech(text: string) {
+export async function generateSpeech(idToken: string, text: string) {
+  await ensureAuthenticated(idToken);
   return generateSpeechFlow(text);
 }

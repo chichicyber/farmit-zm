@@ -16,8 +16,11 @@ import {
   Sun,
   Cloud,
   CloudRain,
+  CloudSun,
   HeartPulse,
+  Sprout,
 } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import Link from 'next/link';
 import {
   ChartContainer,
@@ -61,7 +64,14 @@ const weatherIcons: { [key: string]: React.ElementType } = {
   sunny: Sun,
   cloudy: Cloud,
   rainy: CloudRain,
-  'partly-cloudy': Cloud,
+  'partly-cloudy': CloudSun,
+};
+
+const weatherTileStyles: { [key: string]: string } = {
+  sunny: 'bg-accent/15 text-accent',
+  'partly-cloudy': 'bg-accent/10 text-accent',
+  cloudy: 'bg-muted text-muted-foreground',
+  rainy: 'bg-primary/10 text-primary',
 };
 
 export default function DashboardPage() {
@@ -187,36 +197,48 @@ export default function DashboardPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-3xl font-bold font-headline tracking-tight">
-          {t('dashboard.title')}
-        </h1>
-        <p className="text-muted-foreground">
-          {t('dashboard.description')}
-        </p>
-      </div>
-
-      <Link href="/farm-doctor" passHref>
-        <Button
-          variant="destructive"
-          className="w-full animate-shake md:w-auto"
-        >
-          <HeartPulse /> {t('dashboard.farmDoctorButton')}
-        </Button>
-      </Link>
+      {/* Hero banner */}
+      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-primary via-primary to-[hsl(124_43%_28%)] p-6 text-primary-foreground shadow-lift sm:p-8">
+        <Sprout
+          aria-hidden
+          className="pointer-events-none absolute -right-6 -top-6 h-40 w-40 rotate-12 text-primary-foreground/10 sm:h-56 sm:w-56"
+        />
+        <div className="pointer-events-none absolute -bottom-16 right-24 h-48 w-48 rounded-full bg-accent/25 blur-3xl" />
+        <div className="relative flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
+          <div className="max-w-xl space-y-2">
+            <h1 className="text-3xl font-bold sm:text-4xl">
+              {t('dashboard.title')}
+            </h1>
+            <p className="text-primary-foreground/85">
+              {t('dashboard.description')}
+            </p>
+          </div>
+          <Link href="/farm-doctor" passHref>
+            <Button
+              variant="destructive"
+              size="lg"
+              className="w-full animate-shake md:w-auto"
+            >
+              <HeartPulse /> {t('dashboard.farmDoctorButton')}
+            </Button>
+          </Link>
+        </div>
+      </section>
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
-        <Card>
+        <Card className="card-hover">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">{t('dashboard.statCards.totalCrops.title')}</CardTitle>
-            <Tractor className="h-4 w-4 text-muted-foreground" />
+            <CardTitle className="text-sm font-medium text-muted-foreground">{t('dashboard.statCards.totalCrops.title')}</CardTitle>
+            <div className="icon-tile bg-primary/10 text-primary">
+              <Tractor />
+            </div>
           </CardHeader>
           <CardContent>
             {isLoading ? (
               <Skeleton className="h-8 w-24" />
             ) : (
               <>
-                <div className="text-2xl font-bold">
+                <div className="text-3xl font-bold">
                   {crops?.length ?? 0} {t('dashboard.statCards.totalCrops.unit')}
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -226,19 +248,21 @@ export default function DashboardPage() {
             )}
           </CardContent>
         </Card>
-        <Card>
+        <Card className="card-hover">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">
+            <CardTitle className="text-sm font-medium text-muted-foreground">
               {t('dashboard.statCards.livestockCount.title')}
             </CardTitle>
-            <Rabbit className="h-4 w-4 text-muted-foreground" />
+            <div className="icon-tile bg-secondary text-secondary-foreground">
+              <Rabbit />
+            </div>
           </CardHeader>
           <CardContent>
             {isLoading ? (
               <Skeleton className="h-8 w-24" />
             ) : (
               <>
-                <div className="text-2xl font-bold">
+                <div className="text-3xl font-bold">
                   {animals?.length ?? 0} {t('dashboard.statCards.livestockCount.unit')}
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -248,19 +272,21 @@ export default function DashboardPage() {
             )}
           </CardContent>
         </Card>
-        <Card>
+        <Card className="card-hover">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">
+            <CardTitle className="text-sm font-medium text-muted-foreground">
               {t('dashboard.statCards.upcomingTasks.title')}
             </CardTitle>
-            <Bell className="h-4 w-4 text-muted-foreground" />
+            <div className="icon-tile bg-accent/15 text-accent">
+              <Bell />
+            </div>
           </CardHeader>
           <CardContent>
             {isLoading ? (
               <Skeleton className="h-8 w-24" />
             ) : (
               <>
-                <div className="text-2xl font-bold">
+                <div className="text-3xl font-bold">
                   {reminders?.length ?? 0} {t('dashboard.statCards.upcomingTasks.unit')}
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -270,7 +296,7 @@ export default function DashboardPage() {
             )}
           </CardContent>
         </Card>
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col justify-center gap-4 rounded-xl border border-dashed border-primary/30 bg-card/50 p-4">
           <Link href="/crops" passHref>
             <Button className="w-full">
               <PlusCircle /> {t('dashboard.addNewCropButton')}
@@ -299,14 +325,14 @@ export default function DashboardPage() {
               yieldChartData.some((d) => d.desktop > 0) ? (
               <ChartContainer config={chartConfig} className="h-[250px] w-full">
                 <BarChart accessibilityLayer data={yieldChartData}>
-                  <CartesianGrid vertical={false} />
+                  <CartesianGrid vertical={false} strokeDasharray="4 4" />
                   <XAxis
                     dataKey="month"
                     tickLine={false}
                     tickMargin={10}
                     axisLine={false}
                   />
-                  <YAxis allowDecimals={false} />
+                  <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={28} />
                   <ChartTooltip
                     cursor={false}
                     content={<ChartTooltipContent hideLabel />}
@@ -314,12 +340,14 @@ export default function DashboardPage() {
                   <Bar
                     dataKey="desktop"
                     fill="var(--color-desktop)"
-                    radius={8}
+                    radius={[8, 8, 0, 0]}
+                    maxBarSize={48}
                   />
                 </BarChart>
               </ChartContainer>
             ) : (
-              <div className="flex h-[250px] w-full flex-col items-center justify-center text-center text-muted-foreground">
+              <div className="flex h-[250px] w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border bg-muted/30 text-center text-muted-foreground">
+                <Tractor className="mb-2 h-8 w-8 text-primary/40" />
                 <p>{t('dashboard.yieldProjection.noData.line1')}</p>
                 <p>{t('dashboard.yieldProjection.noData.line2')}</p>
               </div>
@@ -331,7 +359,7 @@ export default function DashboardPage() {
             <CardHeader>
               <CardTitle>{t('dashboard.weather.title')}</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-4">
+            <CardContent className="space-y-1">
               {isForecastLoading ? (
                 <>
                   <div className="flex items-center justify-between">
@@ -353,13 +381,25 @@ export default function DashboardPage() {
                   return (
                     <div
                       key={weather.day}
-                      className="flex items-center justify-between"
+                      className="flex items-center justify-between gap-3 rounded-lg p-2 transition-colors hover:bg-muted/50"
                     >
-                      <div className="flex items-center gap-2">
-                        <Icon className="h-6 w-6 text-accent" />
-                        <span>{t(`dashboard.weather.${weather.day.toLowerCase()}`)}</span>
+                      <div className="flex items-center gap-3">
+                        <div
+                          className={cn(
+                            'icon-tile',
+                            weatherTileStyles[weather.condition] ?? 'bg-muted text-muted-foreground'
+                          )}
+                        >
+                          <Icon />
+                        </div>
+                        <div className="leading-tight">
+                          <div className="font-medium">
+                            {t(`dashboard.weather.${weather.day.toLowerCase().replace(/\s+/g, '')}`)}
+                          </div>
+                          <div className="text-xs text-muted-foreground">{weather.description}</div>
+                        </div>
                       </div>
-                      <span className="font-medium">{weather.temp}</span>
+                      <span className="whitespace-nowrap font-semibold tabular-nums">{weather.temp}</span>
                     </div>
                   );
                 })
@@ -367,13 +407,13 @@ export default function DashboardPage() {
             </CardContent>
           </Card>
           {farmImage && (
-            <div className="relative h-full min-h-[150px] w-full overflow-hidden rounded-lg">
+            <div className="group relative h-full min-h-[150px] w-full overflow-hidden rounded-xl shadow-soft">
               <Image
                 src={farmImage.imageUrl}
                 alt={farmImage.description}
                 data-ai-hint={farmImage.imageHint}
                 fill
-                className="object-cover"
+                className="object-cover transition-transform duration-700 group-hover:scale-105"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent"></div>
               <div className="absolute bottom-4 left-4 text-primary-foreground">

@@ -39,6 +39,7 @@ import { generateSmartInsight } from '@/ai/flows/generate-smart-insights';
 import { useLanguage } from '@/contexts/language-context';
 import { generateSpeech } from '@/ai/flows/generate-speech';
 import { transcribeAudio } from '@/ai/flows/transcribe-audio';
+import { useAuth } from '@/hooks/use-auth';
 
 const formSchema = z.object({
   question: z.string().min(10, 'Please ask a more detailed question.'),
@@ -46,6 +47,7 @@ const formSchema = z.object({
 
 export default function FarmitSmartPage() {
   const { t } = useLanguage();
+  const { getIdToken } = useAuth();
   const [welcomeText, setWelcomeText] = useState('');
 
   const [insight, setInsight] = useState('');
@@ -89,7 +91,7 @@ export default function FarmitSmartPage() {
     setInsight('');
     setAudioUrl(null);
     try {
-      const result = await generateSmartInsight({
+      const result = await generateSmartInsight(await getIdToken(), {
         userQuestion: values.question,
         isVoice: isVoiceQuery,
       });
@@ -112,7 +114,7 @@ export default function FarmitSmartPage() {
     setIsGeneratingSpeech(true);
     setAudioUrl(null);
     try {
-      const { audioUrl } = await generateSpeech(insight);
+      const { audioUrl } = await generateSpeech(await getIdToken(), insight);
       setAudioUrl(audioUrl);
     } catch (error: any) {
       console.error('Audio generation failed:', error);
@@ -161,7 +163,7 @@ export default function FarmitSmartPage() {
             const base64Audio = reader.result as string;
             setIsTranscribing(true);
             try {
-              const transcript = await transcribeAudio(base64Audio);
+              const transcript = await transcribeAudio(await getIdToken(), base64Audio);
               form.setValue('question', transcript, { shouldValidate: true });
               setIsVoiceQuery(true);
             } catch (error: any) {
@@ -203,8 +205,8 @@ export default function FarmitSmartPage() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <h1 className="flex items-center gap-2 text-3xl font-bold font-headline tracking-tight">
-          <BrainCircuit className="h-8 w-8 text-primary" />
+        <h1 className="flex items-center gap-3 text-3xl font-bold tracking-tight">
+          <span className="icon-tile h-12 w-12 bg-primary/10 text-primary [&_svg]:h-6 [&_svg]:w-6"><BrainCircuit /></span>
           {t('farmitSmart.title')}
         </h1>
         <p className="h-5 text-muted-foreground">{welcomeText}</p>
@@ -311,7 +313,7 @@ export default function FarmitSmartPage() {
                     <Skeleton className="h-4 w-3/4" />
                   </div>
                 ) : (
-                  <div className="prose prose-sm max-w-none whitespace-pre-wrap text-foreground">
+                  <div className="ai-answer animate-in fade-in-0 duration-500">
                     <ReactMarkdown remarkPlugins={[remarkGfm]}>
                       {insight}
                     </ReactMarkdown>

@@ -23,7 +23,14 @@
     --border: 40 27% 77%;
     --input: 33 20% 81%;
     --ring: 124 43% 39%;
-    --radius: 0.5rem;
+    --radius: 0.75rem;
+
+    /* Charts: drawn from the theme palette (forest green, terracotta, sage, soil) */
+    --chart-1: 124 43% 39%;
+    --chart-2: 14 69% 62%;
+    --chart-3: 124 25% 60%;
+    --chart-4: 33 40% 55%;
+    --chart-5: 124 43% 25%;
 
     --sidebar-background: 43 67% 97%;
     --sidebar-foreground: 23 22% 21%;
@@ -56,6 +63,12 @@
     --input: 23 10% 25%;
     --ring: 124 43% 39%;
 
+    --chart-1: 124 43% 45%;
+    --chart-2: 14 69% 62%;
+    --chart-3: 124 25% 55%;
+    --chart-4: 33 40% 55%;
+    --chart-5: 124 30% 70%;
+
     --sidebar-background: 23 15% 18%;
     --sidebar-foreground: 60 30% 90%;
     --sidebar-primary: 124 43% 39%;
@@ -71,9 +84,120 @@
   * {
     @apply border-border;
   }
+  html {
+    scroll-behavior: smooth;
+  }
   body {
     @apply bg-background text-foreground text-base md:text-sm;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    /* A soft wash of the theme greens and terracotta over the beige */
+    background-image:
+      radial-gradient(ellipse 80% 50% at 100% 0%, hsl(var(--primary) / 0.07), transparent 60%),
+      radial-gradient(ellipse 60% 40% at 0% 100%, hsl(var(--accent) / 0.06), transparent 60%);
+    background-attachment: fixed;
+  }
+  h1, h2, h3 {
+    @apply font-headline tracking-tight;
+  }
+  ::selection {
+    background: hsl(var(--primary) / 0.2);
+  }
+
+  /* Slim, theme-coloured scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--primary) / 0.3) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: hsl(var(--primary) / 0.3);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--primary) / 0.5);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Keep Leaflet's internal z-indexes (400+) contained, so maps scroll under the sticky header */
+.leaflet-container {
+  isolation: isolate;
+  z-index: 0;
+}
+
+@layer components {
+  /* Card that lifts slightly on hover: for clickable / summary cards */
+  .card-hover {
+    @apply transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lift;
+  }
+  /* Formatted AI answers (Farm Doctor, Farmit Smart) rendered from markdown */
+  .ai-answer {
+    @apply max-w-none text-sm leading-relaxed text-foreground;
+  }
+  .ai-answer > * + * {
+    @apply mt-3;
+  }
+  .ai-answer h1,
+  .ai-answer h2 {
+    @apply mt-6 text-lg font-bold text-foreground first:mt-0;
+  }
+  .ai-answer h3 {
+    @apply mt-6 flex items-center gap-2 border-b border-border/70 pb-1.5 text-base font-bold text-primary first:mt-0;
+  }
+  .ai-answer h4 {
+    @apply mt-4 font-semibold;
+  }
+  .ai-answer ul {
+    @apply list-disc space-y-1.5 pl-5 marker:text-accent;
+  }
+  .ai-answer ol {
+    @apply list-decimal space-y-1.5 pl-5 marker:font-semibold marker:text-primary;
+  }
+  .ai-answer li > ul,
+  .ai-answer li > ol {
+    @apply mt-1.5;
+  }
+  .ai-answer strong {
+    @apply font-semibold text-foreground;
+  }
+  .ai-answer a {
+    @apply font-medium text-primary underline underline-offset-4;
+  }
+  .ai-answer blockquote {
+    @apply rounded-r-lg border-l-4 border-accent bg-accent/10 px-4 py-2 italic;
+  }
+  .ai-answer code {
+    @apply rounded bg-muted px-1.5 py-0.5 font-code text-[0.85em];
+  }
+  .ai-answer hr {
+    @apply my-5 border-border;
+  }
+  .ai-answer table {
+    @apply w-full border-collapse overflow-hidden rounded-lg text-left;
+  }
+  .ai-answer th {
+    @apply border-b-2 border-border bg-muted/60 px-3 py-2 font-semibold;
+  }
+  .ai-answer td {
+    @apply border-b border-border/60 px-3 py-2 align-top;
+  }
+
+  /* Rounded tile behind a card's icon */
+  .icon-tile {
+    @apply flex h-10 w-10 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5;
   }
 }

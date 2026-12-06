@@ -34,6 +34,7 @@ import { doc } from 'firebase/firestore';
 import { FcmHandler } from '@/components/fcm-handler';
 import { useLanguage } from '@/contexts/language-context';
 import { LanguageSwitcher } from '@/components/language-switcher';
+import { PageLoader } from '@/components/page-loader';
 
 type UserProfile = {
   role: string;
@@ -135,14 +136,22 @@ function AuthenticatedLayoutContent({ children }: { children: React.ReactNode })
           <UserNav />
         </SidebarFooter>
       </Sidebar>
-      <SidebarInset>
-        <header className="flex h-14 items-center justify-between border-b bg-card/80 px-4 backdrop-blur-sm sm:px-6">
+      <SidebarInset className="bg-transparent">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border/70 bg-card/75 px-4 backdrop-blur-md supports-[backdrop-filter]:bg-card/60 sm:px-6">
           <SidebarTrigger />
           <div className="flex flex-1 items-center justify-end gap-2">
             <LanguageSwitcher />
           </div>
         </header>
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6">{children}</main>
+        <main className="flex-1 p-4 sm:p-6 lg:p-8">
+          {/* Keyed by route so each page fades in on navigation */}
+          <div
+            key={pathname}
+            className="mx-auto w-full max-w-7xl animate-in fade-in-0 slide-in-from-bottom-2 duration-300"
+          >
+            {children}
+          </div>
+        </main>
       </SidebarInset>
     </>
   );
@@ -163,11 +172,7 @@ export default function AuthenticatedLayout({
   }, [user, loading, router]);
 
   if (loading || !user) {
-    return (
-      <div className="flex h-screen w-full items-center justify-center bg-background">
-        <div className="h-16 w-16 animate-spin rounded-full border-4 border-solid border-primary border-t-transparent"></div>
-      </div>
-    );
+    return <PageLoader />;
   }
 
   return (

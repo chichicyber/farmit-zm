@@ -65,7 +65,13 @@ module.exports = {
           ring: 'hsl(var(--sidebar-ring))',
         },
       },
+      boxShadow: {
+        // Warm, soil-tinted shadows instead of flat grey
+        soft: '0 1px 2px hsl(23 22% 21% / 0.04), 0 2px 8px hsl(23 22% 21% / 0.05)',
+        lift: '0 4px 12px hsl(23 22% 21% / 0.08), 0 12px 32px hsl(124 43% 39% / 0.08)',
+      },
       borderRadius: {
+        xl: 'calc(var(--radius) + 4px)',
         lg: 'var(--radius)',
         md: 'calc(var(--radius) - 2px)',
         sm: 'calc(var(--radius) - 4px)',
