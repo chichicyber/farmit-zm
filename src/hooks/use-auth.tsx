@@ -15,5 +15,13 @@ export const useAuth = () => {
     }
   };
 
-  return { user, loading: isUserLoading, error: userError, logout };
+  /** Fresh Firebase ID token to send with AI server actions (refreshed automatically when near expiry). */
+  const getIdToken = async (): Promise<string> => {
+    if (!user) {
+      throw new Error('You must be signed in to use this feature.');
+    }
+    return user.getIdToken();
+  };
+
+  return { user, loading: isUserLoading, error: userError, logout, getIdToken };
 };

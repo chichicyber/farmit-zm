@@ -1,9 +1,10 @@
-
-'use server';
-
 /**
  * @fileOverview Pure, stateless OpenRouter service.
  * This function handles only the API communication. It does NOT handle authentication.
+ *
+ * No 'use server' here on purpose: with it, Next.js would expose this function
+ * as a public endpoint, letting anyone call any model on our key without signing in.
+ * Only the auth-checked actions in ./flows may call it.
  */
 
 export async function callOpenRouter(payload: {

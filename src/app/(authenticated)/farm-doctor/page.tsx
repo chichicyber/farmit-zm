@@ -110,7 +110,7 @@ export default function FarmDoctorPage() {
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
-  const { user } = useAuth();
+  const { user, getIdToken } = useAuth();
   const firestore = useFirestore();
 
   const [isRecording, setIsRecording] = useState(false);
@@ -194,7 +194,7 @@ export default function FarmDoctorPage() {
         imageDataUri = await blobToDataUrl(processedImage);
       }
 
-      const result = await diagnoseFarmIssue({
+      const result = await diagnoseFarmIssue(await getIdToken(), {
         question: values.question,
         image: imageDataUri,
         isVoice: isVoiceQuery,
@@ -266,7 +266,7 @@ export default function FarmDoctorPage() {
             const base64Audio = reader.result as string;
             setIsTranscribing(true);
             try {
-              const transcript = await transcribeAudio(base64Audio);
+              const transcript = await transcribeAudio(await getIdToken(), base64Audio);
               form.setValue('question', transcript, { shouldValidate: true });
               setIsVoiceQuery(true);
             } catch (error: any) {
@@ -304,8 +304,8 @@ export default function FarmDoctorPage() {
   return (
     <div className="flex flex-col gap-8">
       <div>
-        <h1 className="flex items-center gap-2 text-3xl font-bold font-headline tracking-tight">
-          <Stethoscope className="h-8 w-8 text-primary" />{' '}
+        <h1 className="flex items-center gap-3 text-3xl font-bold tracking-tight">
+          <span className="icon-tile h-12 w-12 bg-primary/10 text-primary [&_svg]:h-6 [&_svg]:w-6"><Stethoscope /></span>
           {t('farmDoctor.title')}
         </h1>
         <p className="text-muted-foreground">{t('farmDoctor.description')}</p>
@@ -459,7 +459,7 @@ export default function FarmDoctorPage() {
                   <Skeleton className="h-4 w-3/4" />
                 </div>
               ) : diagnosis ? (
-                <div className="prose prose-sm max-w-none whitespace-pre-wrap text-foreground">
+                <div className="ai-answer animate-in fade-in-0 duration-500">
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>
                     {diagnosis}
                   </ReactMarkdown>

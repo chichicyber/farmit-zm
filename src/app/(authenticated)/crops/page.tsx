@@ -43,7 +43,7 @@ import {
 } from '@/components/ui/table';
 import { useToast } from '@/hooks/use-toast';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { PlusCircle, Leaf, Grab, SprayCan } from 'lucide-react';
+import { PlusCircle, Leaf, Tractor, Grab, SprayCan } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -120,7 +120,8 @@ export default function CropsPage() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold font-headline tracking-tight">
+          <h1 className="flex items-center gap-3 text-3xl font-bold tracking-tight">
+            <span className="icon-tile h-12 w-12 bg-primary/10 text-primary [&_svg]:h-6 [&_svg]:w-6"><Tractor /></span>
             {t('cropTracking.title')}
           </h1>
           <p className="text-muted-foreground">

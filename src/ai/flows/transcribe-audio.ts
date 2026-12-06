@@ -3,6 +3,7 @@
 import { googleAi } from '@/ai/genkit';
 import { z } from 'zod';
 import { GEMINI_MODEL } from '../model';
+import { ensureAuthenticated } from '../auth-guard';
 
 const transcribeAudioFlow = googleAi.defineFlow(
   {
@@ -28,6 +29,7 @@ const transcribeAudioFlow = googleAi.defineFlow(
   }
 );
 
-export async function transcribeAudio(audioDataUri: string): Promise<string> {
+export async function transcribeAudio(idToken: string, audioDataUri: string): Promise<string> {
+  await ensureAuthenticated(idToken);
   return await transcribeAudioFlow(audioDataUri);
 }

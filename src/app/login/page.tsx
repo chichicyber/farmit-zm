@@ -66,7 +66,7 @@ export default function LoginPage() {
   const bgImage = PlaceHolderImages.find(p => p.id === 'login-background');
 
   return (
-    <div className="relative flex min-h-screen w-full items-center justify-center">
+    <div className="relative flex min-h-screen w-full items-center justify-center py-10">
        {bgImage && <Image
           src={bgImage.imageUrl}
           alt={bgImage.description}
@@ -75,8 +75,8 @@ export default function LoginPage() {
           className="object-cover"
           priority
         />}
-      <div className="absolute inset-0 bg-background/80 backdrop-blur-sm"></div>
-      <Card className="z-10 w-full max-w-md">
+      <div className="absolute inset-0 bg-gradient-to-br from-primary/50 via-background/60 to-accent/30 backdrop-blur-[2px]"></div>
+      <Card className="z-10 mx-4 w-full max-w-md border-white/40 bg-card/90 shadow-2xl backdrop-blur-md animate-in fade-in-0 zoom-in-95 duration-500">
         <CardHeader className="space-y-1 text-center">
           <div className="mx-auto mb-4">
             <Logo />

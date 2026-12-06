@@ -1,28 +1,31 @@
 'use server';
 /**
  * @fileOverview Growth Recommendations API Layer.
- * 
+ * (Not currently used by any page.)
+ *
  * Flow: User Request → Auth Check → API Layer → AI Function → Response
  */
 
 import { ensureAuthenticated } from '../auth-guard';
 import { callOpenRouter } from '../openrouter-service';
 
+const SYSTEM_PROMPT = `You are Farmit Smart, an expert agricultural advisor for farmers in Zambia.
+Give tailored, practical growth recommendations for the crop and growth stage the farmer describes.`;
+
 /**
  * API Layer Entry Point
  */
-export async function generateRecommendation(prompt: string): Promise<string> {
-  // 1. Log Request Body (prompt)
-  console.log('[API Layer] generateRecommendation - Prompt:', prompt);
+export async function generateRecommendation(idToken: string, prompt: string): Promise<string> {
+  // 1. Auth Check
+  const userId = await ensureAuthenticated(idToken);
 
-  // 2. Auth Check
-  const userId = await ensureAuthenticated();
+  console.log('[API Layer] generateRecommendation', { userId, promptLength: prompt?.length ?? 0 });
 
-  // 3. Log Auth details
-  console.log('[API Layer] UserId existence:', !!userId);
-  console.log('[API Layer] Auth token validity: Valid (Session verified)');
+  if (!prompt || !prompt.trim()) {
+    throw new Error('Invalid input: A prompt is required.');
+  }
 
-  // 4. Delegate to Pure AI Function
+  // 2. Delegate to Pure AI Function
   return await performRecommendation(prompt);
 }
 
@@ -32,7 +35,10 @@ export async function generateRecommendation(prompt: string): Promise<string> {
 async function performRecommendation(prompt: string): Promise<string> {
   return await callOpenRouter({
     model: 'google/gemma-4-31b-it:free',
-    messages: [{ role: 'user', content: prompt }],
+    messages: [
+      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'user', content: prompt },
+    ],
     temperature: 0.7,
   });
 }
