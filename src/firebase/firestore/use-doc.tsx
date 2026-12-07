@@ -72,6 +72,14 @@ export function useDoc<T = any>(
         setIsLoading(false);
       },
       (error: FirestoreError) => {
+        // Only a real permission problem is reported as one; a dropped connection or a
+        // missing index just leaves this one piece of data empty instead of breaking the page.
+        if (error.code !== 'permission-denied') {
+          console.warn(`[firestore] ${memoizedDocRef.path}: ${error.code}`, error.message);
+          setError(error);
+          setIsLoading(false);
+          return;
+        }
         const contextualError = new FirestorePermissionError({
           operation: 'get',
           path: memoizedDocRef.path,

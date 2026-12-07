@@ -85,6 +85,14 @@ export function useCollection<T = any>(
         setIsLoading(false);
       },
       (error: FirestoreError) => {
+        // Only a real permission problem is reported as one; a dropped connection or a
+        // missing index just leaves this list empty instead of breaking the page.
+        if (error.code !== 'permission-denied') {
+          console.warn(`[firestore] query failed: ${error.code}`, error.message);
+          setError(error);
+          setIsLoading(false);
+          return;
+        }
         // This logic extracts the path from either a ref or a query
         const path: string =
           memoizedTargetRefOrQuery.type === 'collection'

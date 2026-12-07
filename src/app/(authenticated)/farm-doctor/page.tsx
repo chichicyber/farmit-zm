@@ -1,6 +1,7 @@
 'use client';
 
 import { diagnoseFarmIssue } from '@/ai/flows/diagnose-farm-issue';
+import { offlineDiagnosis } from '@/lib/farm-doctor-offline';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -220,12 +221,24 @@ export default function FarmDoctorPage() {
       }
     } catch (error: any) {
       console.error('Diagnosis submission error:', error);
-      toast({
-        variant: 'destructive',
-        title: t('farmDoctor.diagnosisError.toast.title'),
-        description:
-          error.message || t('farmDoctor.diagnosisError.toast.description'),
-      });
+      const message: string = error?.message || '';
+      // Sign-in and input problems need the farmer to act; anything else (AI quota, outage,
+      // no connection) falls back to the built-in guide so they still get an answer.
+      if (/signed in|session has expired|Invalid input/i.test(message)) {
+        toast({
+          variant: 'destructive',
+          title: t('farmDoctor.diagnosisError.toast.title'),
+          description: message || t('farmDoctor.diagnosisError.toast.description'),
+        });
+      } else {
+        setDiagnosis(offlineDiagnosis(values.question));
+        toast({
+          title: 'Showing the offline guide',
+          description: message
+            ? `The AI is unavailable (${message}) so here is guidance from Farmit's built-in guide.`
+            : "The AI is unavailable, so here is guidance from Farmit's built-in guide.",
+        });
+      }
     } finally {
       setIsLoading(false);
       setIsVoiceQuery(false);

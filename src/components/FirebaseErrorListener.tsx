@@ -29,9 +29,13 @@ export function FirebaseErrorListener() {
     };
   }, []);
 
-  // On re-render, if an error exists in state, throw it.
+  // In development, throw so the error overlay shows the denied path and rule.
+  // In production, log it instead: one denied listener should not take the whole app down.
   if (error) {
-    throw error;
+    if (process.env.NODE_ENV !== 'production') {
+      throw error;
+    }
+    console.error(error);
   }
 
   // This component renders nothing.
