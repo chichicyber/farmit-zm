@@ -194,11 +194,15 @@ export default function FarmDoctorPage() {
         imageDataUri = await blobToDataUrl(processedImage);
       }
 
-      const result = await diagnoseFarmIssue(await getIdToken(), {
+      const response = await diagnoseFarmIssue(await getIdToken(), {
         question: values.question,
         image: imageDataUri,
         isVoice: isVoiceQuery,
       });
+      if (!response.ok) {
+        throw new Error(response.error);
+      }
+      const result = response.answer;
 
       setDiagnosis(result);
 
