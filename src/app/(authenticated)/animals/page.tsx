@@ -373,9 +373,9 @@ export default function AnimalsPage() {
 
       <Card>
         <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
                 <CardTitle>{t('animalTracking.livestockCard.title')}</CardTitle>
-                <div className="w-48">
+                <div className="w-full sm:w-48">
                     <Select value={filterType} onValueChange={setFilterType}>
                         <SelectTrigger id="animal-type-filter" aria-label={t('animalTracking.livestockCard.filterAriaLabel')}>
                             <SelectValue placeholder={t('animalTracking.livestockCard.filterPlaceholder')} />

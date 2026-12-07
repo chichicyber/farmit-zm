@@ -41,17 +41,25 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
   const label = t(item.labelKey);
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton asChild isActive={active} tooltip={label}>
+      <SidebarMenuButton
+        asChild
+        isActive={active}
+        tooltip={label}
+        className="nav-pill group/nav h-11 rounded-xl px-1.5 md:h-11"
+      >
         <Link href={item.href} aria-current={active ? 'page' : undefined}>
-          {/* Accent bar on the active item */}
+          {/* Icon sits in its own rounded tile; it turns translucent white on the active pill */}
+          <span aria-hidden className="nav-pill-icon">
+            <item.icon className="h-[18px] w-[18px]" />
+          </span>
+          <span className="flex-1 truncate">{label}</span>
+          {/* Small glowing dot marks the current page */}
           <span
             aria-hidden
-            className={`absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-sidebar-primary transition-opacity duration-200 group-data-[collapsible=icon]:hidden ${
-              active ? 'opacity-100' : 'opacity-0'
+            className={`mr-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-sidebar-primary-foreground shadow-[0_0_8px_hsl(var(--sidebar-primary-foreground)/0.9)] transition-all duration-300 group-data-[collapsible=icon]:hidden ${
+              active ? 'scale-100 opacity-100' : 'scale-0 opacity-0'
             }`}
           />
-          <item.icon />
-          <span>{label}</span>
         </Link>
       </SidebarMenuButton>
     </SidebarMenuItem>

@@ -95,6 +95,35 @@
   html,
   body {
     overscroll-behavior-y: none;
+    /* Nothing may push the page wider than the screen; wide content scrolls inside its own box */
+    max-width: 100%;
+  }
+  /* Fallback on html only: hidden on body too would make it a scroll box and break the sticky header */
+  html {
+    overflow-x: hidden;
+  }
+  @supports (overflow: clip) {
+    html,
+    body {
+      overflow-x: clip;
+    }
+  }
+  /* Media never wider than its container */
+  img,
+  video,
+  canvas,
+  iframe {
+    max-width: 100%;
+  }
+  /* Long unbroken words (URLs, IDs, emails) wrap instead of overflowing */
+  p,
+  li,
+  td,
+  h1,
+  h2,
+  h3,
+  h4 {
+    overflow-wrap: anywhere;
   }
   /* Remove the 300ms double-tap delay on controls */
   a,
@@ -228,8 +257,12 @@
   .ai-answer hr {
     @apply my-5 border-border;
   }
+  /* Wide tables scroll sideways inside the answer rather than stretching the page */
   .ai-answer table {
-    @apply w-full border-collapse overflow-hidden rounded-lg text-left;
+    @apply block w-full max-w-full overflow-x-auto border-collapse rounded-lg text-left;
+  }
+  .ai-answer pre {
+    @apply max-w-full overflow-x-auto rounded-lg bg-muted p-3;
   }
   .ai-answer th {
     @apply border-b-2 border-border bg-muted/60 px-3 py-2 font-semibold;
@@ -242,4 +275,42 @@
   .icon-tile {
     @apply flex h-10 w-10 shrink-0 items-center justify-center rounded-xl [&_svg]:h-5 [&_svg]:w-5;
   }
+}
+
+/* ---------- Sidebar nav buttons ----------
+   Unlayered so they win over the sidebar's built-in utility classes. */
+.nav-pill {
+  @apply gap-3 font-medium text-sidebar-foreground/75 transition-all duration-200;
+}
+.nav-pill-icon {
+  @apply flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary/10 text-sidebar-primary ring-1 ring-inset ring-sidebar-primary/10 transition-all duration-200;
+}
+@media (hover: hover) {
+  .nav-pill:hover {
+    @apply bg-sidebar-foreground/[0.05] text-sidebar-foreground;
+  }
+  .nav-pill:hover .nav-pill-icon {
+    @apply -translate-y-px scale-105 bg-sidebar-primary/15 shadow-sm;
+  }
+}
+.nav-pill:active {
+  @apply scale-[0.98];
+}
+/* Current page: a green gradient pill with a soft glow */
+.nav-pill[data-active='true'],
+.nav-pill[data-active='true']:hover {
+  @apply bg-gradient-to-r from-sidebar-primary to-[hsl(124_43%_31%)] font-semibold text-sidebar-primary-foreground shadow-md shadow-sidebar-primary/30;
+}
+.nav-pill[data-active='true'] .nav-pill-icon {
+  @apply bg-white/20 text-sidebar-primary-foreground shadow-none ring-white/25;
+}
+/* Collapsed to icons: the button itself is the tile, so drop the inner one */
+[data-collapsible='icon'] .nav-pill {
+  @apply justify-center;
+}
+[data-collapsible='icon'] .nav-pill-icon {
+  @apply h-auto w-auto bg-transparent shadow-none ring-0;
+}
+[data-collapsible='icon'] .nav-pill[data-active='true'] .nav-pill-icon {
+  @apply bg-transparent;
 }

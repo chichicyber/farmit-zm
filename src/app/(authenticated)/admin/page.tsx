@@ -393,7 +393,7 @@ export default function AdminPage() {
                 />
               </div>
               <Select value={filterRole} onValueChange={setFilterRole}>
-                <SelectTrigger className="w-[180px]">
+                <SelectTrigger className="w-full sm:w-[180px]">
                   <SelectValue
                     placeholder={t('admin.allUsersCard.filterPlaceholder')}
                   />
