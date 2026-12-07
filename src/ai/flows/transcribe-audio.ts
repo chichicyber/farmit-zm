@@ -20,9 +20,6 @@ const transcribeAudioFlow = googleAi.defineFlow(
         { text: prompt },
         { media: { url: audioDataUri } },
       ],
-      config: {
-        temperature: 0.1,
-      },
     });
 
     return llmResponse.text;

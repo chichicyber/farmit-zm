@@ -1,5 +1,6 @@
 /**
- * @fileOverview Shared Claude API helper for Farmit's AI features.
+ * @fileOverview Claude API helper. Used only when AI_PROVIDER=claude (see ./llm.ts);
+ * the app uses free Gemini by default.
  *
  * Server-only helper (no 'use server': it must not be callable from the
  * browser). Only the auth-checked actions in ./flows call it.

@@ -6,7 +6,7 @@
  */
 
 import { ensureAuthenticated } from '../auth-guard';
-import { askClaude } from '../claude';
+import { askAI } from '../llm';
 
 const TEXT_SYSTEM_PROMPT = `You are Farmit Smart, an expert agricultural advisor for farmers in Zambia.
 Answer the farmer's question with clear, concise, and actionable advice.`;
@@ -50,7 +50,7 @@ async function performSmartInsight(input: {
 }): Promise<string> {
   const { userQuestion, isVoice } = input;
 
-  return await askClaude({
+  return await askAI({
     system: isVoice ? VOICE_SYSTEM_PROMPT : TEXT_SYSTEM_PROMPT,
     text: userQuestion,
     effort: 'low',

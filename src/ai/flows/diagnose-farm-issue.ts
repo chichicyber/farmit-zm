@@ -6,7 +6,7 @@
  */
 
 import { ensureAuthenticated } from '../auth-guard';
-import { askClaude } from '../claude';
+import { askAI } from '../llm';
 
 const TEXT_SYSTEM_PROMPT = `You are "Farm Doctor," an expert AI diagnostic agent specializing in tropical and sub-Saharan agriculture, smart farming, and livestock health. Your goal is to provide accurate, actionable, and culturally relevant diagnostics based on user-submitted symptoms, environmental conditions, or data.
 
@@ -74,7 +74,7 @@ async function performDiagnosis(input: {
 }): Promise<string> {
   const { question, image, isVoice } = input;
 
-  return await askClaude({
+  return await askAI({
     system: isVoice ? VOICE_SYSTEM_PROMPT : TEXT_SYSTEM_PROMPT,
     text: question,
     imageDataUrl: image,

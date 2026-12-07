@@ -7,7 +7,7 @@
  */
 
 import { ensureAuthenticated } from '../auth-guard';
-import { askClaude } from '../claude';
+import { askAI } from '../llm';
 
 const SYSTEM_PROMPT = `You are Farmit Smart, an expert agricultural advisor for farmers in Zambia.
 Give tailored, practical growth recommendations for the crop and growth stage the farmer describes.`;
@@ -33,7 +33,7 @@ export async function generateRecommendation(idToken: string, prompt: string): P
  * Pure AI Function (Stateless)
  */
 async function performRecommendation(prompt: string): Promise<string> {
-  return await askClaude({
+  return await askAI({
     system: SYSTEM_PROMPT,
     text: prompt,
     effort: 'medium',
