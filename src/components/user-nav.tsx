@@ -11,8 +11,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { SidebarMenu, SidebarMenuItem, SidebarMenuButton, useSidebar } from '@/components/ui/sidebar';
 import { useAuth as useAppAuth } from '@/hooks/use-auth';
-import { LogOut, User as UserIcon } from 'lucide-react';
+import { ChevronsUpDown, LogOut, User as UserIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useFirestore, useDoc, useMemoFirebase, useAuth } from '@/firebase';
 import { doc } from 'firebase/firestore';
@@ -25,12 +26,17 @@ type UserProfile = {
   role: string;
 };
 
-export function UserNav() {
+/**
+ * Account menu. `card` (sidebar footer) shows avatar, name and email;
+ * `avatar` (mobile header) shows just the avatar.
+ */
+export function UserNav({ variant = 'card' }: { variant?: 'card' | 'avatar' }) {
   const { t } = useLanguage();
   const { user, logout } = useAppAuth();
   const auth = useAuth();
   const router = useRouter();
   const firestore = useFirestore();
+  const { isMobile } = useSidebar();
 
   const userProfileRef = useMemoFirebase(() => {
     if (!auth.currentUser?.uid || !firestore) return null;
@@ -44,49 +50,97 @@ export function UserNav() {
     router.push('/login');
   };
 
-  const fallbackName = userProfile
-    ? `${userProfile.firstName[0]}${userProfile.lastName[0]}`
-    : user?.email?.[0].toUpperCase() ?? <UserIcon />;
+  const displayName =
+    userProfile?.firstName
+      ? `${userProfile.firstName} ${userProfile.lastName ?? ''}`.trim()
+      : user?.displayName ?? t('roles.user');
+
+  const initials = userProfile?.firstName
+    ? `${userProfile.firstName[0]}${userProfile.lastName?.[0] ?? ''}`.toUpperCase()
+    : user?.email?.[0]?.toUpperCase();
+
+  const roleLabel = userProfile?.role ? t(`roles.${userProfile.role}`) : null;
+
+  const avatar = (size: string) => (
+    <Avatar className={`${size} ring-2 ring-primary/15`}>
+      <AvatarImage src={user?.photoURL ?? ''} alt={displayName} />
+      <AvatarFallback className="bg-primary/10 font-semibold text-primary">
+        {initials ?? <UserIcon className="h-4 w-4" />}
+      </AvatarFallback>
+    </Avatar>
+  );
+
+  const menu = (
+    <DropdownMenuContent
+      className="w-60 rounded-xl"
+      side={variant === 'card' && !isMobile ? 'right' : 'bottom'}
+      align="end"
+      sideOffset={8}
+    >
+      <DropdownMenuLabel className="font-normal">
+        <div className="flex items-center gap-3">
+          {avatar('h-9 w-9')}
+          <div className="flex min-w-0 flex-col">
+            <p className="truncate text-sm font-semibold">{displayName}</p>
+            <p className="truncate text-xs text-muted-foreground">{user?.email}</p>
+          </div>
+        </div>
+      </DropdownMenuLabel>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup>
+        <DropdownMenuItem>
+          <UserIcon className="mr-2 h-4 w-4" />
+          <span>{t('userNav.profile')}</span>
+        </DropdownMenuItem>
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        onClick={handleLogout}
+        className="text-destructive focus:bg-destructive/10 focus:text-destructive"
+      >
+        <LogOut className="mr-2 h-4 w-4" />
+        <span>{t('userNav.logOut')}</span>
+      </DropdownMenuItem>
+    </DropdownMenuContent>
+  );
+
+  if (variant === 'avatar') {
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" className="h-10 w-10 rounded-full p-0">
+            {avatar('h-9 w-9')}
+            <span className="sr-only">{displayName}</span>
+          </Button>
+        </DropdownMenuTrigger>
+        {menu}
+      </DropdownMenu>
+    );
+  }
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="relative h-10 w-10 rounded-full">
-          <Avatar className="h-10 w-10">
-            <AvatarImage
-              src={user?.photoURL ?? ''}
-              alt={user?.displayName ?? ''}
-            />
-            <AvatarFallback>{fallbackName}</AvatarFallback>
-          </Avatar>
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-56" align="end" forceMount>
-        <DropdownMenuLabel className="font-normal">
-          <div className="flex flex-col space-y-1">
-            <p className="text-sm font-medium leading-none">
-              {userProfile
-                ? `${userProfile.firstName} ${userProfile.lastName}`
-                : user?.displayName ?? t('roles.user')}
-            </p>
-            <p className="text-xs leading-none text-muted-foreground">
-              {user?.email}
-            </p>
-          </div>
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          <DropdownMenuItem>
-            <UserIcon className="mr-2 h-4 w-4" />
-            <span>{t('userNav.profile')}</span>
-          </DropdownMenuItem>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={handleLogout}>
-          <LogOut className="mr-2 h-4 w-4" />
-          <span>{t('userNav.logOut')}</span>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <SidebarMenuButton
+              size="lg"
+              tooltip={displayName}
+              className="rounded-xl border border-sidebar-border/70 bg-background/60 data-[state=open]:bg-sidebar-accent group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:bg-transparent"
+            >
+              {avatar('h-8 w-8')}
+              <div className="grid min-w-0 flex-1 text-left leading-tight">
+                <span className="truncate text-sm font-semibold">{displayName}</span>
+                <span className="truncate text-xs text-muted-foreground">
+                  {roleLabel ?? user?.email}
+                </span>
+              </div>
+              <ChevronsUpDown className="ml-auto h-4 w-4 text-muted-foreground" />
+            </SidebarMenuButton>
+          </DropdownMenuTrigger>
+          {menu}
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
   );
 }

@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { FirebaseClientProvider } from '@/firebase';
 import { Toaster } from '@/components/ui/toaster';
@@ -7,7 +7,18 @@ import { LanguageProvider } from '@/contexts/language-context';
 export const metadata: Metadata = {
   title: 'Farmit-ZM',
   description: 'Your digital farming companion for Zambia.',
+  applicationName: 'Farmit-ZM',
+  appleWebApp: { capable: true, title: 'Farmit-ZM', statusBarStyle: 'default' },
+  formatDetection: { telephone: false },
   icons: [{ rel: 'icon', url: 'data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌱</text></svg>' }]
+};
+
+// Edge-to-edge on notched phones; the bars use env(safe-area-inset-*) to stay clear of the notch
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: '#F5F5DB',
 };
 
 export default function RootLayout({
