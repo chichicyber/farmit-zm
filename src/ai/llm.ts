@@ -1,12 +1,18 @@
 /**
  * @fileOverview One entry point for Farmit's text + photo AI features.
  *
- * Provider is chosen by the AI_PROVIDER environment variable:
- *   - "gemini" (default): Google Gemini via the free tier of Google AI Studio.
- *     Needs GOOGLE_GENAI_API_KEY. Model can be changed with GEMINI_TEXT_MODEL.
- *   - "openrouter": free models on OpenRouter. Needs OPENROUTER_API_KEY.
- *     Model can be changed with OPENROUTER_MODEL (default: the free-model router).
- *   - "claude": Anthropic Claude (paid). Needs ANTHROPIC_API_KEY.
+ * Free providers are tried in order until one answers, so a busy or exhausted free tier
+ * doesn't leave the farmer without an answer:
+ *
+ *   - "gemini":     Google AI Studio free tier. Key: GOOGLE_GENAI_API_KEY. Model: GEMINI_TEXT_MODEL.
+ *   - "groq":       Groq free tier (very fast). Key: GROQ_API_KEY. Model: GROQ_MODEL.
+ *   - "mistral":    Mistral free mode. Key: MISTRAL_API_KEY. Model: MISTRAL_MODEL.
+ *   - "openrouter": free models on OpenRouter. Key: OPENROUTER_API_KEY. Model: OPENROUTER_MODEL
+ *                   (+ OPENROUTER_FALLBACK_MODELS, comma-separated).
+ *   - "claude":     Anthropic Claude (paid). Key: ANTHROPIC_API_KEY. Only used when named.
+ *
+ * AI_PROVIDER sets the order, e.g. "groq,gemini" (default "gemini"). Every other free provider
+ * whose key is set is then tried as a backup; AI_AUTO_FALLBACK=off turns that off.
  *
  * Server-only (no 'use server'): only the auth-checked actions in ./flows call it.
  */
@@ -27,6 +33,22 @@ export type AskOptions = {
   effort?: 'low' | 'medium' | 'high';
 };
 
+/**
+ * A failure worth reporting to the farmer.
+ * `retry`: another model or provider might succeed. When false the request itself is the
+ * problem (e.g. it was refused as unsafe), so trying elsewhere would not help.
+ */
+class AIError extends Error {
+  constructor(message: string, readonly retry: boolean) {
+    super(message);
+  }
+}
+
+const NOT_CONFIGURED = 'The AI service is not configured correctly. Please contact support.';
+const UNREACHABLE = 'The AI service could not be reached. Please try again.';
+const LIMIT_REACHED = "Today's free AI limit has been reached. Please try again later.";
+const EMPTY = 'The AI returned an empty answer. Please try again.';
+
 const SUPPORTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 
 function imageContentType(dataUrl: string): string {
@@ -41,7 +63,21 @@ function imageContentType(dataUrl: string): string {
   return type;
 }
 
+/** Keys pasted into a console often carry spaces, a newline or quotes; any of them makes the provider answer 401. */
+function cleanKey(raw: string | undefined): string {
+  return (raw ?? '').trim().replace(/^["']|["']$/g, '').trim();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Gemini (through Genkit)
+// ---------------------------------------------------------------------------------------------
+
 async function askGemini({ system, text, imageDataUrl }: AskOptions): Promise<string> {
+  if (!cleanKey(process.env.GOOGLE_GENAI_API_KEY)) {
+    console.error('[gemini] GOOGLE_GENAI_API_KEY is not set');
+    throw new AIError(NOT_CONFIGURED, true);
+  }
+
   const prompt: ({ text: string } | { media: { url: string; contentType: string } })[] = [];
   if (imageDataUrl) {
     prompt.push({ media: { url: imageDataUrl, contentType: imageContentType(imageDataUrl) } });
@@ -61,78 +97,113 @@ async function askGemini({ system, text, imageDataUrl }: AskOptions): Promise<st
     const message = String((error as { status?: string; message?: string })?.status ?? '') +
       ' ' + String((error as Error)?.message ?? '');
     if (/RESOURCE_EXHAUSTED|429|quota/i.test(message)) {
-      throw new Error("Today's free AI limit has been reached. Please try again later.");
+      throw new AIError(LIMIT_REACHED, true);
     }
     if (/PERMISSION_DENIED|UNAUTHENTICATED|API key|403|401/i.test(message)) {
-      throw new Error('The AI service is not configured correctly. Please contact support.');
+      throw new AIError(NOT_CONFIGURED, true);
     }
     if (/SAFETY|blocked/i.test(message)) {
-      throw new Error("Sorry, I can't help with that request. Please rephrase your question about your farm.");
+      throw new AIError("Sorry, I can't help with that request. Please rephrase your question about your farm.", false);
     }
-    throw new Error('The AI service could not be reached. Please try again.');
+    throw new AIError(UNREACHABLE, true);
   }
 
   if (!answer) {
-    throw new Error('The AI returned an empty answer. Please try again.');
+    throw new AIError(EMPTY, true);
   }
   return answer;
+}
+
+// ---------------------------------------------------------------------------------------------
+// OpenAI-compatible providers: Groq, Mistral, OpenRouter
+// ---------------------------------------------------------------------------------------------
+
+type ChatContent =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } | string };
+
+type CompatibleProvider = {
+  name: string;
+  url: string;
+  keyEnv: string;
+  /** Models tried in order (first is the main one). */
+  models: () => string[];
+  /** Mistral wants image_url as a plain string; the others take { url }. */
+  imageUrlAsString?: boolean;
+  headers?: Record<string, string>;
+  /** Extra log hints for errors that need a setting changed on the provider's site. */
+  explain?: (status: number, detail: string) => void;
+};
+
+function envModels(primaryEnv: string, defaultPrimary: string, fallbackEnv?: string, defaultFallbacks: string[] = []): () => string[] {
+  return () => {
+    const primary = process.env[primaryEnv]?.trim() || defaultPrimary;
+    const fallbacks = fallbackEnv && process.env[fallbackEnv]
+      ? process.env[fallbackEnv]!.split(',').map((m) => m.trim()).filter(Boolean)
+      : defaultFallbacks;
+    return [primary, ...fallbacks.filter((m) => m !== primary)];
+  };
 }
 
 /** OpenRouter's router that picks any available free model able to handle the request (photos included). */
 export const DEFAULT_OPENROUTER_MODEL = 'openrouter/free';
 
 /**
- * Backups tried in order when the first model is busy or unavailable. All free and all read photos
- * (checked against openrouter.ai/api/v1/models on 2026-12-07; free models come and go, so
- * OPENROUTER_FALLBACK_MODELS, comma-separated, can replace this list without a code change).
+ * Default models. Free lineups change often, so each can be replaced with an environment
+ * variable without a code change (checked 2026-12-10).
  */
-const DEFAULT_OPENROUTER_FALLBACKS = [
-  'google/gemma-4-31b-it:free',
-  'nvidia/nemotron-3.5-super-vl:free',
-  'google/gemma-4-26b-a4b-it:free',
-];
+const GROQ: CompatibleProvider = {
+  name: 'groq',
+  url: 'https://api.groq.com/openai/v1/chat/completions',
+  keyEnv: 'GROQ_API_KEY',
+  // Qwen3.6 27B reads photos on Groq; GROQ_FALLBACK_MODELS can add more.
+  models: envModels('GROQ_MODEL', 'qwen/qwen3.6-27b', 'GROQ_FALLBACK_MODELS'),
+};
 
-type OpenRouterContent =
-  | { type: 'text'; text: string }
-  | { type: 'image_url'; image_url: { url: string } };
+const MISTRAL: CompatibleProvider = {
+  name: 'mistral',
+  url: 'https://api.mistral.ai/v1/chat/completions',
+  keyEnv: 'MISTRAL_API_KEY',
+  // Mistral Small reads photos and is available in Mistral's free mode.
+  models: envModels('MISTRAL_MODEL', 'mistral-small-latest', 'MISTRAL_FALLBACK_MODELS'),
+  imageUrlAsString: true,
+};
 
-/** A failure worth reporting to the farmer; `retry` says whether another model might succeed. */
-class AIError extends Error {
-  constructor(message: string, readonly retry: boolean) {
-    super(message);
-  }
-}
+const OPENROUTER: CompatibleProvider = {
+  name: 'openrouter',
+  url: 'https://openrouter.ai/api/v1/chat/completions',
+  keyEnv: 'OPENROUTER_API_KEY',
+  models: envModels('OPENROUTER_MODEL', DEFAULT_OPENROUTER_MODEL, 'OPENROUTER_FALLBACK_MODELS', [
+    'google/gemma-4-31b-it:free',
+    'nvidia/nemotron-3.5-super-vl:free',
+    'google/gemma-4-26b-a4b-it:free',
+  ]),
+  // Optional: shows the app's name on the OpenRouter dashboard
+  headers: { 'X-Title': 'Farmit-ZM' },
+  explain: (status, detail) => {
+    if (status === 402) console.error('[openrouter] Payment required: only ":free" models work without credit.');
+    if (/data policy|privacy/i.test(detail)) {
+      console.error('[openrouter] Turn on free model endpoints at openrouter.ai/settings/privacy.');
+    }
+  },
+};
 
-const NOT_CONFIGURED = 'The AI service is not configured correctly. Please contact support.';
-
-/** Keys pasted into a console often carry spaces, a newline or quotes; any of them makes OpenRouter answer 401. */
-function cleanKey(raw: string | undefined): string {
-  return (raw ?? '').trim().replace(/^["']|["']$/g, '').trim();
-}
-
-function openRouterModels(): string[] {
-  const primary = process.env.OPENROUTER_MODEL?.trim() || DEFAULT_OPENROUTER_MODEL;
-  const fallbacks = process.env.OPENROUTER_FALLBACK_MODELS
-    ? process.env.OPENROUTER_FALLBACK_MODELS.split(',').map((m) => m.trim()).filter(Boolean)
-    : DEFAULT_OPENROUTER_FALLBACKS;
-  return [primary, ...fallbacks.filter((m) => m !== primary)];
-}
-
-async function askOpenRouterModel(
+async function askCompatibleModel(
+  provider: CompatibleProvider,
   apiKey: string,
   model: string,
   system: string,
-  content: OpenRouterContent[]
+  content: ChatContent[]
 ): Promise<string> {
+  const tag = `[${provider.name}] ${model}`;
   let response: Response;
   try {
-    response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    response = await fetch(provider.url, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
-        // Optional: shows the app's name on the OpenRouter dashboard
-        'X-Title': 'Farmit-ZM',
+        ...provider.headers,
       },
       body: JSON.stringify({
         model,
@@ -144,91 +215,143 @@ async function askOpenRouterModel(
       signal: AbortSignal.timeout(60_000),
     });
   } catch (error) {
-    console.error(`[openrouter] ${model}: request failed:`, error);
-    throw new AIError('The AI service could not be reached. Please try again.', true);
+    console.error(`${tag}: request failed:`, error);
+    throw new AIError(UNREACHABLE, true);
   }
 
   const data = (await response.json().catch(() => null)) as {
     choices?: { message?: { content?: string | null }; error?: { message?: string; code?: number } }[];
-    error?: { message?: string; code?: number };
+    error?: { message?: string; code?: number | string } | string;
+    message?: string;
   } | null;
 
-  const error = data?.error ?? data?.choices?.[0]?.error;
-  if (!response.ok || error) {
-    const status = Number(error?.code ?? response.status);
-    const detail = error?.message ?? '';
-    console.error(`[openrouter] ${model}: error ${status}: ${detail}`);
+  const rawError = data?.error ?? data?.choices?.[0]?.error;
+  const errorObj = typeof rawError === 'string' ? { message: rawError } : rawError;
+  if (!response.ok || errorObj) {
+    const code = Number(errorObj?.code);
+    const status = Number.isFinite(code) && code >= 400 ? code : response.status;
+    const detail = errorObj?.message ?? data?.message ?? '';
+    console.error(`${tag}: error ${status}: ${detail}`);
+    provider.explain?.(status, detail);
     if (status === 401 || status === 403) {
-      console.error('[openrouter] The API key was rejected. Check OPENROUTER_API_KEY (no spaces or quotes) and roll out again.');
-      throw new AIError(NOT_CONFIGURED, false);
-    }
-    if (status === 402) {
-      console.error('[openrouter] Payment required: only ":free" models work without credit.');
+      console.error(`[${provider.name}] The API key was rejected. Check ${provider.keyEnv} (no spaces or quotes) and roll out again.`);
       throw new AIError(NOT_CONFIGURED, true);
     }
-    if (/data policy|privacy/i.test(detail)) {
-      console.error('[openrouter] Turn on free model endpoints at openrouter.ai/settings/privacy.');
-      throw new AIError(NOT_CONFIGURED, false);
-    }
     if (status === 429) {
-      throw new AIError("Today's free AI limit has been reached. Please try again later.", true);
+      throw new AIError(LIMIT_REACHED, true);
     }
-    // 400 (model can't take this input), 404 (model gone), 5xx (provider down): another model may work
-    throw new AIError('The AI service could not be reached. Please try again.', true);
+    // 400 (model can't take this input), 402, 404 (model gone), 5xx (provider down): another model may work
+    throw new AIError(status === 402 ? NOT_CONFIGURED : UNREACHABLE, true);
   }
 
   const answer = (data?.choices?.[0]?.message?.content ?? '').trim();
   if (!answer) {
-    console.error(`[openrouter] ${model}: empty answer`);
-    throw new AIError('The AI returned an empty answer. Please try again.', true);
+    console.error(`${tag}: empty answer`);
+    throw new AIError(EMPTY, true);
   }
   return answer;
 }
 
-/** Tries the configured free model, then the backups, stopping at the first answer. */
-async function askOpenRouter({ system, text, imageDataUrl }: AskOptions): Promise<string> {
-  const apiKey = cleanKey(process.env.OPENROUTER_API_KEY);
+/** Tries the provider's models in order, stopping at the first answer. */
+async function askCompatible(provider: CompatibleProvider, { system, text, imageDataUrl }: AskOptions): Promise<string> {
+  const apiKey = cleanKey(process.env[provider.keyEnv]);
   if (!apiKey) {
-    console.error('[openrouter] OPENROUTER_API_KEY is not set (or the backend has no access to the secret)');
-    throw new AIError(NOT_CONFIGURED, false);
+    console.error(`[${provider.name}] ${provider.keyEnv} is not set (or the backend has no access to the secret)`);
+    throw new AIError(NOT_CONFIGURED, true);
   }
 
-  const content: OpenRouterContent[] = [];
+  const content: ChatContent[] = [];
   if (imageDataUrl) {
-    imageContentType(imageDataUrl); // rejects unsupported photo types
-    content.push({ type: 'image_url', image_url: { url: imageDataUrl } });
+    content.push({
+      type: 'image_url',
+      image_url: provider.imageUrlAsString ? imageDataUrl : { url: imageDataUrl },
+    });
   }
   content.push({ type: 'text', text });
 
   let lastError: unknown;
-  for (const model of openRouterModels()) {
+  for (const model of provider.models()) {
     try {
-      return await askOpenRouterModel(apiKey, model, system, content);
+      return await askCompatibleModel(provider, apiKey, model, system, content);
     } catch (error) {
       lastError = error;
-      if (error instanceof AIError && !error.retry) break;
+      // A rejected key fails the same way for every model of this provider
+      if (error instanceof AIError && (!error.retry || error.message === NOT_CONFIGURED)) break;
     }
   }
   throw lastError;
 }
 
-/** Sends one question (optionally with a photo) to the configured AI and returns the answer text. */
-export async function askAI(options: AskOptions): Promise<string> {
-  const provider = (process.env.AI_PROVIDER || 'gemini').toLowerCase().trim();
-  if (provider === 'claude') {
-    return askClaude(options);
+// ---------------------------------------------------------------------------------------------
+// Provider chain
+// ---------------------------------------------------------------------------------------------
+
+type ProviderName = 'gemini' | 'groq' | 'mistral' | 'openrouter' | 'claude';
+
+const PROVIDERS: Record<ProviderName, { keyEnv: string; free: boolean; ask: (o: AskOptions) => Promise<string> }> = {
+  gemini: { keyEnv: 'GOOGLE_GENAI_API_KEY', free: true, ask: askGemini },
+  groq: { keyEnv: 'GROQ_API_KEY', free: true, ask: (o) => askCompatible(GROQ, o) },
+  mistral: { keyEnv: 'MISTRAL_API_KEY', free: true, ask: (o) => askCompatible(MISTRAL, o) },
+  openrouter: { keyEnv: 'OPENROUTER_API_KEY', free: true, ask: (o) => askCompatible(OPENROUTER, o) },
+  claude: { keyEnv: 'ANTHROPIC_API_KEY', free: false, ask: askClaude },
+};
+
+/** Order the free backups are tried in: fastest and most generous first. */
+const FALLBACK_ORDER: ProviderName[] = ['gemini', 'groq', 'mistral', 'openrouter'];
+
+function isProviderName(name: string): name is ProviderName {
+  return name in PROVIDERS;
+}
+
+/** The providers to try for one question, in order. Exported for the health check script. */
+export function providerChain(): ProviderName[] {
+  const requested = (process.env.AI_PROVIDER || 'gemini')
+    .toLowerCase()
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const chain: ProviderName[] = [];
+  for (const name of requested) {
+    if (isProviderName(name) && !chain.includes(name)) chain.push(name);
+    else if (!isProviderName(name)) console.warn(`[ai] Unknown AI_PROVIDER entry "${name}" ignored`);
   }
-  if (provider === 'openrouter') {
-    try {
-      return await askOpenRouter(options);
-    } catch (error) {
-      // OpenRouter's free models are often busy: answer with free Gemini instead when it is set up
-      if (process.env.GOOGLE_GENAI_API_KEY) {
-        console.warn('[openrouter] all models failed, falling back to Gemini');
-        return askGemini(options);
-      }
-      throw error;
+
+  if ((process.env.AI_AUTO_FALLBACK || 'on').toLowerCase() !== 'off') {
+    for (const name of FALLBACK_ORDER) {
+      if (!chain.includes(name) && cleanKey(process.env[PROVIDERS[name].keyEnv])) chain.push(name);
     }
   }
-  return askGemini(options);
+  return chain.length ? chain : ['gemini'];
+}
+
+/** Sends one question (optionally with a photo) to the configured AI and returns the answer text. */
+export async function askAI(options: AskOptions): Promise<string> {
+  if (options.imageDataUrl) {
+    imageContentType(options.imageDataUrl); // rejects unsupported photos before any provider is asked
+  }
+
+  const chain = providerChain();
+  let lastError: unknown;
+  // A useful message (e.g. "limit reached") beats a later generic "not configured"
+  let bestError: AIError | null = null;
+
+  for (const name of chain) {
+    try {
+      const answer = await PROVIDERS[name].ask(options);
+      if (name !== chain[0]) console.warn(`[ai] answered by backup provider "${name}"`);
+      return answer;
+    } catch (error) {
+      lastError = error;
+      if (error instanceof AIError) {
+        if (!error.retry) throw error;
+        if (!bestError || bestError.message === NOT_CONFIGURED) bestError = error;
+      } else {
+        // Claude's helper throws plain Errors; anything else is unexpected. Either way, try the next one.
+        console.error(`[ai] ${name} failed:`, error);
+      }
+      if (chain.length > 1) console.warn(`[ai] ${name} failed, trying the next provider`);
+    }
+  }
+  throw bestError ?? lastError;
 }

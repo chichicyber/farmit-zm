@@ -30,6 +30,7 @@ import { useLanguage } from '@/contexts/language-context';
 import { LanguageSwitcher } from '@/components/language-switcher';
 import { PageLoader } from '@/components/page-loader';
 import { MobileTabBar } from '@/components/mobile-tab-bar';
+import { RouteProgress } from '@/components/route-progress';
 import { navGroups, adminNavItems, activeNavItem, type NavItem } from '@/components/nav-config';
 
 type UserProfile = {
@@ -90,6 +91,7 @@ function AuthenticatedLayoutContent({ children }: { children: React.ReactNode })
 
   return (
     <>
+      <RouteProgress />
       <Sidebar variant="floating" collapsible="icon" className="native-chrome">
         <SidebarHeader className="px-3 pb-2 pt-4 group-data-[collapsible=icon]:px-1">
           <Logo />

@@ -26,14 +26,13 @@ import {
   Camera,
   Sparkles,
   Stethoscope,
-  Loader2,
   Mic,
   StopCircle,
 } from 'lucide-react';
 import { useRef, useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { Skeleton } from '@/components/ui/skeleton';
+import { AIThinking, VoiceStatus } from '@/components/loading';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import Image from 'next/image';
@@ -110,6 +109,7 @@ export default function FarmDoctorPage() {
   const [processedImage, setProcessedImage] = useState<Blob | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
   const { user, getIdToken } = useAuth();
   const firestore = useFirestore();
@@ -188,6 +188,10 @@ export default function FarmDoctorPage() {
   async function onSubmit(values: z.infer<typeof formSchema>) {
     setIsLoading(true);
     setDiagnosis('');
+    // On phones the answer card sits below the form: bring it into view
+    if (window.matchMedia('(max-width: 767px)').matches) {
+      requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    }
 
     try {
       let imageDataUri: string | undefined = undefined;
@@ -386,13 +390,9 @@ export default function FarmDoctorPage() {
                       variant="outline"
                       className="w-full"
                       onClick={() => fileInputRef.current?.click()}
-                      disabled={isImageProcessing}
+                      loading={isImageProcessing}
                     >
-                      {isImageProcessing ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      ) : (
-                        <Camera className="mr-2 h-4 w-4" />
-                      )}
+                      <Camera />
                       {isImageProcessing
                         ? t('farmDoctor.submitCaseCard.processingButton')
                         : t('farmDoctor.submitCaseCard.uploadButton')}
@@ -400,7 +400,7 @@ export default function FarmDoctorPage() {
                   </div>
 
                   {imagePreview && (
-                    <div className="relative aspect-video w-full overflow-hidden rounded-md">
+                    <div className="relative aspect-video w-full overflow-hidden rounded-xl shadow-soft ring-1 ring-border animate-in fade-in-0 zoom-in-95 duration-300">
                       <Image
                         src={imagePreview}
                         alt={t('farmDoctor.submitCaseCard.imagePreviewAlt')}
@@ -413,17 +413,11 @@ export default function FarmDoctorPage() {
                   <div className="flex items-center gap-2">
                     <Button
                       type="submit"
-                      className="flex-grow"
-                      disabled={
-                        isLoading ||
-                        isImageProcessing ||
-                        isRecording ||
-                        isTranscribing
-                      }
+                      className="h-11 flex-grow"
+                      loading={isLoading}
+                      disabled={isImageProcessing || isRecording || isTranscribing}
                     >
-                      {isLoading ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      ) : null}
+                      <Stethoscope />
                       {isLoading
                         ? t('farmDoctor.submitCaseCard.diagnosingButton')
                         : t('farmDoctor.submitCaseCard.getDiagnosisButton')}
@@ -433,7 +427,9 @@ export default function FarmDoctorPage() {
                       variant="outline"
                       size="icon"
                       onClick={handleVoiceSearch}
-                      disabled={isLoading || isImageProcessing || isTranscribing}
+                      className={isRecording ? 'h-11 w-11 border-destructive/40 bg-destructive/10' : 'h-11 w-11'}
+                      loading={isTranscribing}
+                      disabled={isLoading || isImageProcessing}
                       title={
                         isRecording
                           ? t('farmDoctor.voiceSearch.stopRecording')
@@ -442,8 +438,6 @@ export default function FarmDoctorPage() {
                     >
                       {isRecording ? (
                         <StopCircle className="h-5 w-5 animate-pulse text-destructive" />
-                      ) : isTranscribing ? (
-                        <Loader2 className="h-5 w-5 animate-spin" />
                       ) : (
                         <Mic className="h-5 w-5" />
                       )}
@@ -454,13 +448,14 @@ export default function FarmDoctorPage() {
                       </span>
                     </Button>
                   </div>
+                  <VoiceStatus recording={isRecording} transcribing={isTranscribing} />
                 </form>
               </Form>
             </CardContent>
           </Card>
         </div>
 
-        <div className="md:col-span-2">
+        <div ref={resultRef} className="scroll-mt-20 md:col-span-2">
           <Card className="min-h-full">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
@@ -470,11 +465,7 @@ export default function FarmDoctorPage() {
             </CardHeader>
             <CardContent>
               {isLoading ? (
-                <div className="space-y-4">
-                  <Skeleton className="h-4 w-full" />
-                  <Skeleton className="h-4 w-full" />
-                  <Skeleton className="h-4 w-3/4" />
-                </div>
+                <AIThinking withPhoto={!!processedImage} />
               ) : diagnosis ? (
                 <div className="ai-answer animate-in fade-in-0 duration-500">
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>
@@ -482,9 +473,11 @@ export default function FarmDoctorPage() {
                   </ReactMarkdown>
                 </div>
               ) : (
-                <div className="flex h-full min-h-[200px] flex-col items-center justify-center text-center text-muted-foreground">
-                  <Bot className="mx-auto h-12 w-12" />
-                  <p className="mt-4">
+                <div className="flex h-full min-h-[240px] flex-col items-center justify-center text-center text-muted-foreground">
+                  <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                    <Bot className="h-8 w-8" />
+                  </span>
+                  <p className="mt-4 max-w-xs text-sm">
                     {t('farmDoctor.diagnosisCard.placeholder')}
                   </p>
                 </div>

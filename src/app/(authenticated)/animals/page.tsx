@@ -360,7 +360,7 @@ export default function AnimalsPage() {
                     <DialogClose asChild>
                       <Button type="button" variant="secondary">{t('common.cancel')}</Button>
                     </DialogClose>
-                    <Button type="submit" disabled={form.formState.isSubmitting}>
+                    <Button type="submit" loading={form.formState.isSubmitting}>
                       {form.formState.isSubmitting ? t('common.saving') : t('common.saveRecord')}
                     </Button>
                   </DialogFooter>
@@ -615,7 +615,7 @@ export default function AnimalsPage() {
                 <DialogClose asChild>
                   <Button type="button" variant="secondary" onClick={() => { setIsEditDialogOpen(false); setEditingAnimal(null); form.reset(); }}>{t('common.cancel')}</Button>
                 </DialogClose>
-                <Button type="submit" disabled={form.formState.isSubmitting}>
+                <Button type="submit" loading={form.formState.isSubmitting}>
                   {form.formState.isSubmitting ? t('common.saving') : t('common.saveChanges')}
                 </Button>
               </DialogFooter>

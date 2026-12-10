@@ -17,13 +17,12 @@ import {
 } from '@/components/ui/form';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
+import { AIThinking, VoiceStatus } from '@/components/loading';
 import { useToast } from '@/hooks/use-toast';
 import {
   BrainCircuit,
   Sparkles,
   Volume2,
-  Loader2,
   Sprout,
   AlertTriangle,
   Mic,
@@ -118,6 +117,14 @@ export default function FarmitSmartPage() {
       setAudioUrl(audioUrl);
     } catch (error: any) {
       console.error('Audio generation failed:', error);
+      // Free, offline fallback: the phone's own voice reads the answer aloud
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(insight.replace(/[#*_`>]/g, ''));
+        utterance.rate = 0.95;
+        window.speechSynthesis.speak(utterance);
+        return;
+      }
       toast({
         variant: 'destructive',
         title: t('farmitSmart.listenError.toast.title'),
@@ -247,10 +254,13 @@ export default function FarmitSmartPage() {
                 )}
               />
               <div className="flex items-center gap-2">
-                 <Button
+                <Button
                   type="submit"
-                  disabled={isLoading || isRecording || isTranscribing}
+                  className="h-11 flex-1 sm:flex-none"
+                  loading={isLoading}
+                  disabled={isRecording || isTranscribing}
                 >
+                  <Sparkles />
                   {isLoading
                     ? t('farmitSmart.askCard.gettingInsightsButton')
                     : t('farmitSmart.askCard.getInsightsButton')}
@@ -260,13 +270,13 @@ export default function FarmitSmartPage() {
                   variant="outline"
                   size="icon"
                   onClick={handleVoiceSearch}
-                  disabled={isLoading || isTranscribing}
+                  className={isRecording ? 'h-11 w-11 border-destructive/40 bg-destructive/10' : 'h-11 w-11'}
+                  loading={isTranscribing}
+                  disabled={isLoading}
                   title={isRecording ? t('farmitSmart.voiceSearch.stopRecording') : t('farmitSmart.voiceSearch.startRecording')}
                 >
                   {isRecording ? (
                     <StopCircle className="h-5 w-5 animate-pulse text-destructive" />
-                  ) : isTranscribing ? (
-                    <Loader2 className="h-5 w-5 animate-spin" />
                   ) : (
                     <Mic className="h-5 w-5" />
                   )}
@@ -277,11 +287,12 @@ export default function FarmitSmartPage() {
                   </span>
                 </Button>
               </div>
+              <VoiceStatus recording={isRecording} transcribing={isTranscribing} />
             </form>
           </Form>
 
           {(isLoading || insight) && (
-            <div className="mt-6 rounded-lg border bg-card p-4">
+            <div className="mt-6 rounded-xl border bg-card p-4 shadow-soft animate-in fade-in-0 slide-in-from-bottom-2 duration-300 sm:p-5">
               <div className="flex items-center justify-between">
                 <h4 className="flex items-center gap-2 font-semibold">
                   <Sparkles className="h-5 w-5 text-accent" />
@@ -292,13 +303,9 @@ export default function FarmitSmartPage() {
                     variant="outline"
                     size="sm"
                     onClick={handleListen}
-                    disabled={isGeneratingSpeech}
+                    loading={isGeneratingSpeech}
                   >
-                    {isGeneratingSpeech ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Volume2 className="h-4 w-4" />
-                    )}
+                    <Volume2 />
                     {isGeneratingSpeech
                       ? t('farmitSmart.listenButton.loading')
                       : t('farmitSmart.listenButton.default')}
@@ -307,11 +314,7 @@ export default function FarmitSmartPage() {
               </div>
               <div className="mt-2 text-sm text-muted-foreground">
                 {isLoading ? (
-                  <div className="space-y-2">
-                    <Skeleton className="h-4 w-full" />
-                    <Skeleton className="h-4 w-5/6" />
-                    <Skeleton className="h-4 w-3/4" />
-                  </div>
+                  <AIThinking className="mt-3" />
                 ) : (
                   <div className="ai-answer animate-in fade-in-0 duration-500">
                     <ReactMarkdown remarkPlugins={[remarkGfm]}>

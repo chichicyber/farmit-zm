@@ -360,7 +360,7 @@ export default function AdminPage() {
                   </DialogClose>
                   <Button
                     type="submit"
-                    disabled={addUserForm.formState.isSubmitting}
+                    loading={addUserForm.formState.isSubmitting}
                   >
                     {addUserForm.formState.isSubmitting
                       ? t('admin.addUserDialog.creatingButton')
