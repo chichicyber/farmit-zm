@@ -119,7 +119,7 @@ export default function LoginPage() {
                   </FormItem>
                 )}
               />
-              <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
+              <Button type="submit" size="lg" className="w-full" loading={form.formState.isSubmitting}>
                 {form.formState.isSubmitting ? t('login.signingInButton') : t('login.signInButton')}
               </Button>
             </form>

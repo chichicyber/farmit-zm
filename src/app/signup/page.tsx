@@ -233,7 +233,8 @@ export default function SignupPage() {
               <Button
                 type="submit"
                 className="w-full"
-                disabled={form.formState.isSubmitting}
+                size="lg"
+                loading={form.formState.isSubmitting}
               >
                 {form.formState.isSubmitting
                   ? t('signup.creatingAccountButton')
