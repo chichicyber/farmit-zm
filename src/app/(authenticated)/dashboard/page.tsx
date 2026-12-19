@@ -32,7 +32,7 @@ import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import Image from 'next/image';
 import { PlaceHolderImages } from '@/lib/placeholder-images';
 import {
-  useAuth,
+  useUser,
   useCollection,
   useFirestore,
   useMemoFirebase,
@@ -44,14 +44,8 @@ import { format, addMonths } from 'date-fns';
 import { generateWeatherForecast } from '@/ai/flows/generate-weather-forecast';
 import type { WeatherForecast } from '@/ai/types';
 import { useLanguage } from '@/contexts/language-context';
+import { ANIMALS, CROPS, REMINDERS, toDate, type CropRecord } from '@/lib/farm-data';
 
-type Crop = {
-  id: string;
-  userId: string;
-  cropType: string;
-  plantingDate: string;
-  expectedHarvestDate: string;
-};
 
 const chartConfig = {
   desktop: {
@@ -77,7 +71,7 @@ const weatherTileStyles: { [key: string]: string } = {
 export default function DashboardPage() {
   const { t } = useLanguage();
   const farmImage = PlaceHolderImages.find((p) => p.id === 'hero-farm');
-  const { user } = useAuth();
+  const { user, isUserLoading } = useUser();
   const firestore = useFirestore();
 
   const [forecast, setForecast] = useState<WeatherForecast[] | null>(null);
@@ -124,17 +118,17 @@ export default function DashboardPage() {
   const cropsQuery = useMemoFirebase(
     () =>
       user && firestore
-        ? collection(firestore, 'users', user.uid, 'crop_tracking')
+        ? collection(firestore, 'users', user.uid, CROPS)
         : null,
     [user, firestore]
   );
   const { data: crops, isLoading: areCropsLoading } =
-    useCollection<Crop>(cropsQuery);
+    useCollection<CropRecord>(cropsQuery);
 
   const animalsQuery = useMemoFirebase(
     () =>
       user && firestore
-        ? collection(firestore, 'users', user.uid, 'animal_tracking')
+        ? collection(firestore, 'users', user.uid, ANIMALS)
         : null,
     [user, firestore]
   );
@@ -145,7 +139,7 @@ export default function DashboardPage() {
     () =>
       user && firestore
         ? query(
-            collection(firestore, 'users', user.uid, 'reminders'),
+            collection(firestore, 'users', user.uid, REMINDERS),
             where('isCompleted', '==', false)
           )
         : null,
@@ -155,7 +149,7 @@ export default function DashboardPage() {
     useCollection(remindersQuery);
 
   const isLoading =
-    areCropsLoading || areAnimalsLoading || areRemindersLoading;
+    isUserLoading || areCropsLoading || areAnimalsLoading || areRemindersLoading;
 
   const yieldChartData = useMemo(() => {
     if (!crops || crops.length === 0) {
@@ -176,16 +170,12 @@ export default function DashboardPage() {
     );
 
     crops.forEach((crop) => {
-      try {
-        const harvestDate = new Date(crop.expectedHarvestDate);
-        if (harvestDate >= now && harvestDate < addMonths(now, 6)) {
-          const month = format(harvestDate, 'MMM');
-          if (month in monthlyHarvests) {
-            monthlyHarvests[month]++;
-          }
+      const harvestDate = toDate(crop.expectedHarvestDate);
+      if (harvestDate && harvestDate >= now && harvestDate < addMonths(now, 6)) {
+        const month = format(harvestDate, 'MMM');
+        if (month in monthlyHarvests) {
+          monthlyHarvests[month]++;
         }
-      } catch (e) {
-        console.error('Invalid date for crop:', crop);
       }
     });
 

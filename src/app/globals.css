@@ -314,3 +314,93 @@
 [data-collapsible='icon'] .nav-pill[data-active='true'] .nav-pill-icon {
   @apply bg-transparent;
 }
+
+/* ---------- Animal map (Virtual Fencing) ----------
+   Leaflet renders these as raw HTML outside React, so they are plain CSS rather than utilities. */
+.map-pin-icon {
+  background: none;
+  border: none;
+}
+.map-pin {
+  position: relative;
+  width: 36px;
+  height: 36px;
+}
+.map-pin__body {
+  position: relative;
+  display: flex;
+  height: 36px;
+  width: 36px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 3px solid var(--pin);
+  background: #fff;
+  font-size: 18px;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.3);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.map-pin--manual .map-pin__body {
+  border-style: dashed;
+}
+.map-pin--stale .map-pin__body {
+  filter: grayscale(1);
+  opacity: 0.65;
+}
+.map-pin--selected .map-pin__body {
+  transform: scale(1.2);
+  box-shadow: 0 0 0 4px hsl(var(--primary) / 0.35), 0 4px 10px rgb(0 0 0 / 0.35);
+}
+.map-pin__pulse {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: var(--pin);
+  animation: map-pin-pulse 1.6s ease-out infinite;
+}
+.map-pin__live {
+  position: absolute;
+  right: -2px;
+  top: -2px;
+  height: 12px;
+  width: 12px;
+  border-radius: 9999px;
+  border: 2px solid #fff;
+  background: #22c55e;
+}
+@keyframes map-pin-pulse {
+  from { transform: scale(1); opacity: 0.55; }
+  to { transform: scale(2.3); opacity: 0; }
+}
+.map-vertex {
+  height: 18px;
+  width: 18px;
+  border-radius: 9999px;
+  border: 3px solid var(--pin);
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+}
+/* The first corner: tap it again to close the field */
+.map-vertex--first {
+  height: 24px;
+  width: 24px;
+  background: var(--pin);
+  box-shadow: 0 0 0 4px rgb(255 255 255 / 0.8), 0 1px 4px rgb(0 0 0 / 0.4);
+}
+.leaflet-tooltip.field-label {
+  border: none;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 0.9);
+  padding: 2px 10px;
+  font-weight: 600;
+  font-size: 12px;
+  color: hsl(var(--foreground));
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.2);
+}
+.leaflet-tooltip.field-label::before {
+  display: none;
+}
+.leaflet-container {
+  font-family: inherit;
+}
