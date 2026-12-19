@@ -1,6 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   experimental: {
+    // Loaded by Node at runtime, not bundled: the Admin SDK relies on Node APIs and native modules.
+    serverComponentsExternalPackages: ['firebase-admin'],
     serverActions: {
       bodySizeLimit: '5mb',
     },

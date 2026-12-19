@@ -38,6 +38,13 @@ service cloud.firestore {
       }
     }
 
+    // Tracking collar registry: secret-key hashes and claim-code hashes. Only the server
+    // (Admin SDK, which skips these rules) reads or writes it; farmers see collar data on their
+    // animals instead.
+    match /collars/{collarId} {
+      allow read, write: if false;
+    }
+
     // Rules for public, read-only lesson collections
     match /crop_lessons/{lessonId} {
       allow read: if request.auth != null;
