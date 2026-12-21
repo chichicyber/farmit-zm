@@ -16,14 +16,16 @@ const key = (process.env.OPENROUTER_API_KEY ?? '').trim().replace(/^["']|["']$/g
 const primary = process.env.OPENROUTER_MODEL?.trim() || 'z-ai/glm-5.3:free';
 const fallbacks = process.env.OPENROUTER_FALLBACK_MODELS
   ? process.env.OPENROUTER_FALLBACK_MODELS.split(',').map((m) => m.trim()).filter(Boolean)
-  : ['openrouter/free'];
+  : ['openrouter/free', 'z-ai/glm-5.3-flash'];
 // Same zero-data-retention routing as the app
 const zdr = (process.env.OPENROUTER_ZDR || 'on').toLowerCase() !== 'off';
 const routing = zdr ? { provider: { zdr: true, data_collection: 'deny' } } : {};
 const models = [primary, ...fallbacks.filter((m) => m !== primary)];
 // Photos use a paid zero-retention model (needs credit), as in the app
-const photoPrimary = process.env.OPENROUTER_PHOTO_MODEL?.trim() || 'google/gemma-4-26b-a4b-it:tee';
-const photoFallbacks = (process.env.OPENROUTER_PHOTO_FALLBACK_MODELS ?? '').split(',').map((m) => m.trim()).filter(Boolean);
+const photoPrimary = process.env.OPENROUTER_PHOTO_MODEL?.trim() || 'google/gemma-3-27b-it';
+const photoFallbacks = process.env.OPENROUTER_PHOTO_FALLBACK_MODELS
+  ? process.env.OPENROUTER_PHOTO_FALLBACK_MODELS.split(',').map((m) => m.trim()).filter(Boolean)
+  : ['qwen/qwen4-35b-a3b'];
 const photoModels = [photoPrimary, ...photoFallbacks.filter((m) => m !== photoPrimary)];
 
 /** A 64x64 leaf-green PNG, built here so the test needs no image file. */
@@ -106,11 +108,11 @@ console.log(`Key accepted. Free tier: ${d.is_free_tier ?? '?'}, used: $${d.usage
 // 2. Text and photo questions against each model the app would try
 const question = 'My maize leaves have ragged holes and sawdust in the funnel. What is it?';
 const photo = testPhoto();
-console.log('\nText questions (free models):');
+console.log('\nText questions (free first, then a paid backup that needs credit):');
 for (const model of models) {
   console.log(`  ${model}: ${await ask(model, question)}`);
 }
-console.log('\nPhoto questions (paid zero-retention model, needs credit):');
+console.log('\nPhoto questions (paid zero-retention models, need credit):');
 for (const model of photoModels) {
   console.log(`  ${model}: ${await ask(model, [
     { type: 'image_url', image_url: { url: photo } },
@@ -119,5 +121,6 @@ for (const model of photoModels) {
 }
 
 console.log('\n"No endpoints found" means no zero-retention provider serves that model for that request.');
-console.log('A photo failure with 402 means the account has no credit yet: add some at openrouter.ai/settings/credits.');
+console.log('429 "rate-limited upstream" means the shared free provider is busy: retry later or rely on the paid backup.');
+console.log('402 means the account has no credit yet: add some at openrouter.ai/settings/credits.');
 console.log('If one model passes both tests, the app will work once deployed with the same key.');
