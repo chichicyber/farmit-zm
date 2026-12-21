@@ -23,6 +23,7 @@ import { useAuth, useFirestore } from '@/firebase';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { SCHEMA_VERSION, SELF_SERVICE_ROLES, USERS } from '@/lib/schema';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
@@ -46,10 +47,12 @@ const formSchema = z.object({
   password: z
     .string()
     .min(6, { message: 'Password must be at least 6 characters.' }),
-  role: z.string().min(1, { message: 'Please select a role.' }),
+  role: z
+    .string()
+    .refine((v) => (SELF_SERVICE_ROLES as readonly string[]).includes(v), { message: 'Please select a role.' }),
 });
 
-const userRoles = ['farmer', 'student', 'user'];
+const userRoles = SELF_SERVICE_ROLES;
 
 export default function SignupPage() {
   const { t } = useLanguage();
@@ -77,13 +80,15 @@ export default function SignupPage() {
       );
       const user = userCredential.user;
 
-      await setDoc(doc(firestore, 'users', user.uid), {
+      await setDoc(doc(firestore, USERS, user.uid), {
         uid: user.uid,
         firstName: values.firstName,
         lastName: values.lastName,
         email: values.email,
         role: values.role,
         createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        schemaVersion: SCHEMA_VERSION,
       });
 
       toast({

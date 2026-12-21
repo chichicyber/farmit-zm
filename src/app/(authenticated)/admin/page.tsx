@@ -7,7 +7,8 @@ import {
   useAuth,
   useDoc,
 } from '@/firebase';
-import { collection, doc, setDoc } from 'firebase/firestore';
+import { collection, doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { SCHEMA_VERSION, USERS, USER_ROLES } from '@/lib/schema';
 import {
   Card,
   CardContent,
@@ -84,10 +85,10 @@ const addUserSchema = z.object({
   password: z
     .string()
     .min(6, { message: 'Password must be at least 6 characters.' }),
-  role: z.enum(['farmer', 'student', 'user', 'admin']),
+  role: z.enum(USER_ROLES),
 });
 
-const userRoles = ['farmer', 'student', 'user', 'admin'];
+const userRoles = USER_ROLES;
 const filterRoles = ['All', ...userRoles];
 
 export default function AdminPage() {
@@ -134,12 +135,15 @@ export default function AdminPage() {
       const newUser = userCredential.user;
 
       if (firestore) {
-        await setDoc(doc(firestore, 'users', newUser.uid), {
+        await setDoc(doc(firestore, USERS, newUser.uid), {
           uid: newUser.uid,
           firstName: values.firstName,
           lastName: values.lastName,
           email: values.email,
           role: values.role,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          schemaVersion: SCHEMA_VERSION,
         });
 
         toast({
@@ -168,7 +172,7 @@ export default function AdminPage() {
 
   const currentUserRef = useMemoFirebase(() => {
     if (!auth.currentUser?.uid || !firestore) return null;
-    return doc(firestore, 'users', auth.currentUser.uid);
+    return doc(firestore, USERS, auth.currentUser.uid);
   }, [auth.currentUser, firestore]);
 
   const { data: currentUser, isLoading: isAuthLoading } =
@@ -185,7 +189,7 @@ export default function AdminPage() {
   }, [isAdmin, isAuthLoading, router]);
 
   const usersQuery = useMemoFirebase(
-    () => (firestore ? collection(firestore, 'users') : null),
+    () => (firestore ? collection(firestore, USERS) : null),
     [firestore]
   );
   const { data: users, isLoading } = useCollection<UserProfile>(usersQuery);

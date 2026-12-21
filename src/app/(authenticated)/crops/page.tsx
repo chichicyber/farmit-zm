@@ -73,10 +73,15 @@ import {
   type CropRecord,
   type CropReminderText,
 } from '@/lib/farm-data';
+import { GROWTH_STAGES, LIMITS } from '@/lib/schema';
 
 const cropSchema = z
   .object({
-    cropType: z.string().trim().min(1, 'Crop type is required'),
+    cropType: z
+      .string()
+      .trim()
+      .min(1, 'Crop type is required')
+      .max(LIMITS.cropType, `Keep it under ${LIMITS.cropType} characters`),
     plantingDate: z.string().min(1, 'Planting date is required'),
     growthStage: z.string().min(1, 'Growth stage is required'),
     expectedHarvestDate: z.string().min(1, 'Expected harvest date is required'),
@@ -96,7 +101,7 @@ type Crop = {
   growthStage: string;
 };
 
-const growthStages = ['Planting', 'Germination', 'Vegetative', 'Flowering', 'Harvesting'];
+const growthStages = GROWTH_STAGES;
 
 const taskIcons = { weed: Grab, fertilize: Leaf, scout: SprayCan } as const;
 const taskLabels = {

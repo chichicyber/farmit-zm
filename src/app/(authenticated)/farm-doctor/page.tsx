@@ -39,6 +39,7 @@ import Image from 'next/image';
 import { useAuth } from '@/hooks/use-auth';
 import { useFirestore } from '@/firebase';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
+import { DIAGNOSES, SCHEMA_VERSION, USERS } from '@/lib/schema';
 import { useLanguage } from '@/contexts/language-context';
 import { transcribeAudio } from '@/ai/flows/transcribe-audio';
 
@@ -213,11 +214,12 @@ export default function FarmDoctorPage() {
 
       if (user && firestore && result) {
         try {
-          await addDoc(collection(firestore, 'users', user.uid, 'diagnoses'), {
+          await addDoc(collection(firestore, USERS, user.uid, DIAGNOSES), {
             userId: user.uid,
             question: values.question,
             diagnosis: result,
             createdAt: serverTimestamp(),
+            schemaVersion: SCHEMA_VERSION,
           });
         } catch (e) {
           console.error('Could not save diagnosis to Firestore', e);

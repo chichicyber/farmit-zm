@@ -10,7 +10,11 @@
  *   users/{uid}/fields/{fieldId}         (fences the farmer drew on the map)
  *
  * An animal's lastPosition, outOfBounds and collarId are written only by the server
- * (collar fixes and collar linking), never by these helpers.
+ * (collar fixes and collar linking), never by these helpers; firestore.rules refuses them.
+ *
+ * Every write stamps updatedAt (server time) and schemaVersion, and creates stamp createdAt,
+ * so integrations can sync changes and migrations can find old shapes. Field reference:
+ * docs/data-model.md.
  *
  * Writes are not awaited by the pages: Firestore shows a change on screen at once and sends it
  * when the network allows, so a farmer with a weak signal is not left watching a spinner.
@@ -30,14 +34,33 @@ import {
 } from 'firebase/firestore';
 import { addDays } from 'date-fns';
 import type { LatLng } from './geo';
+import {
+  ANIMALS,
+  CROPS,
+  FIELDS,
+  REMINDERS,
+  SCHEMA_VERSION,
+  USERS,
+  type ReminderCategory,
+  type ReminderKind,
+  type ReminderPriority,
+} from './schema';
 
-export const CROPS = 'crop_tracking';
-export const ANIMALS = 'animal_tracking';
-export const REMINDERS = 'reminders';
-export const FIELDS = 'fields';
+export { ANIMALS, CROPS, FIELDS, REMINDERS };
+export type { ReminderCategory, ReminderPriority };
 
-export type ReminderCategory = 'Crops' | 'Animals' | 'General';
-export type ReminderPriority = 'High' | 'Medium' | 'Low';
+/** Stamped on every create: when, and in which shape, the record was written. */
+function created() {
+  return { createdAt: serverTimestamp(), updatedAt: serverTimestamp(), schemaVersion: SCHEMA_VERSION };
+}
+
+/** Stamped on every update, so integrations can sync "what changed since". */
+function touched() {
+  return { updatedAt: serverTimestamp(), schemaVersion: SCHEMA_VERSION };
+}
+
+const col = (db: Firestore, uid: string, name: string) => collection(db, USERS, uid, name);
+const ref = (db: Firestore, uid: string, name: string, id: string) => doc(db, USERS, uid, name, id);
 
 export type CropRecord = {
   id: string;
@@ -45,6 +68,9 @@ export type CropRecord = {
   plantingDate: Timestamp;
   expectedHarvestDate: Timestamp;
   growthStage: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+  schemaVersion?: number;
 };
 
 export type AnimalRecord = {
@@ -64,6 +90,11 @@ export type AnimalRecord = {
   lastPosition?: { lat: number; lng: number; at: Timestamp; battery?: number | null } | null;
   /** Set by the server when the latest collar fix was outside the animal's fence. */
   outOfBounds?: boolean;
+  /** Server bookkeeping: a low-battery reminder has been raised for the current collar. */
+  lowBatteryAlerted?: boolean;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+  schemaVersion?: number;
 };
 
 export type FieldRecord = {
@@ -72,6 +103,8 @@ export type FieldRecord = {
   points: LatLng[];
   color?: string;
   createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+  schemaVersion?: number;
 };
 
 /**
@@ -96,8 +129,13 @@ export type ReminderRecord = {
   priority: ReminderPriority;
   isCompleted: boolean;
   createdAt?: Timestamp;
+  completedAt?: Timestamp | null;
+  updatedAt?: Timestamp;
+  schemaVersion?: number;
   cropId?: string;
   animalId?: string;
+  /** Set on alerts the server raised (left its field, low collar battery). */
+  kind?: ReminderKind;
 };
 
 /** A stored date as a Date: Timestamps, ISO strings (older records) and Dates are all accepted. */
@@ -130,9 +168,12 @@ export function cropTasks(plantingDate: Date) {
   ] as const;
 }
 
-type CropInput = Omit<CropRecord, 'id'>;
-type AnimalInput = Omit<AnimalRecord, 'id' | 'collarId' | 'lastPosition' | 'outOfBounds'>;
-type ReminderInput = Omit<ReminderRecord, 'id' | 'isCompleted' | 'createdAt'>;
+type CropInput = Omit<CropRecord, 'id' | 'createdAt' | 'updatedAt' | 'schemaVersion'>;
+type AnimalInput = Omit<
+  AnimalRecord,
+  'id' | 'collarId' | 'lastPosition' | 'outOfBounds' | 'lowBatteryAlerted' | 'createdAt' | 'updatedAt' | 'schemaVersion'
+>;
+type ReminderInput = Omit<ReminderRecord, 'id' | 'isCompleted' | 'createdAt' | 'completedAt' | 'updatedAt' | 'schemaVersion' | 'kind'>;
 
 /** Task names for the reminders made automatically; the page passes them in its own language. */
 export type CropReminderText = {
@@ -159,7 +200,7 @@ function reminderData(input: ReminderInput) {
     category: input.category,
     priority: input.priority,
     isCompleted: false,
-    createdAt: serverTimestamp(),
+    ...created(),
   };
   if (input.cropId) data.cropId = input.cropId;
   if (input.animalId) data.animalId = input.animalId;
@@ -193,7 +234,7 @@ function cropReminders(cropId: string, crop: CropInput, text: CropReminderText):
 /** Open (not yet done) reminders linked to a crop or animal. */
 async function openLinkedReminders(db: Firestore, uid: string, field: 'cropId' | 'animalId', id: string) {
   const snapshot = await getDocs(
-    query(collection(db, 'users', uid, REMINDERS), where(field, '==', id))
+    query(col(db, uid, REMINDERS), where(field, '==', id))
   );
   return snapshot.docs.filter((d) => d.data().isCompleted !== true);
 }
@@ -205,10 +246,10 @@ async function openLinkedReminders(db: Firestore, uid: string, field: 'cropId' |
 /** Saves a crop with reminders for weeding, fertilizing, scouting and harvest (future dates only). */
 export function addCrop(db: Firestore, uid: string, crop: CropInput, text: CropReminderText, onError: OnError) {
   const batch = writeBatch(db);
-  const cropRef = doc(collection(db, 'users', uid, CROPS));
-  batch.set(cropRef, { ...crop, createdAt: serverTimestamp() });
+  const cropRef = doc(col(db, uid, CROPS));
+  batch.set(cropRef, { ...crop, ...created() });
   for (const reminder of cropReminders(cropRef.id, crop, text)) {
-    batch.set(doc(collection(db, 'users', uid, REMINDERS)), reminderData(reminder));
+    batch.set(doc(col(db, uid, REMINDERS)), reminderData(reminder));
   }
   report(batch.commit(), onError);
 }
@@ -226,10 +267,10 @@ export function updateCrop(
     (async () => {
       const stale = await openLinkedReminders(db, uid, 'cropId', cropId);
       const batch = writeBatch(db);
-      batch.update(doc(db, 'users', uid, CROPS, cropId), { ...crop });
+      batch.update(ref(db, uid, CROPS, cropId), { ...crop, ...touched() });
       stale.forEach((d) => batch.delete(d.ref));
       for (const reminder of cropReminders(cropId, crop, text)) {
-        batch.set(doc(collection(db, 'users', uid, REMINDERS)), reminderData(reminder));
+        batch.set(doc(col(db, uid, REMINDERS)), reminderData(reminder));
       }
       await batch.commit();
     })(),
@@ -243,7 +284,7 @@ export function deleteCrop(db: Firestore, uid: string, cropId: string, onError: 
     (async () => {
       const stale = await openLinkedReminders(db, uid, 'cropId', cropId);
       const batch = writeBatch(db);
-      batch.delete(doc(db, 'users', uid, CROPS, cropId));
+      batch.delete(ref(db, uid, CROPS, cropId));
       stale.forEach((d) => batch.delete(d.ref));
       await batch.commit();
     })(),
@@ -282,10 +323,10 @@ function vaccinationReminder(animalId: string, animal: AnimalInput, task: string
 /** Saves an animal with a reminder for its next vaccination. */
 export function addAnimal(db: Firestore, uid: string, animal: AnimalInput, vaccinationTask: string, onError: OnError) {
   const batch = writeBatch(db);
-  const animalRef = doc(collection(db, 'users', uid, ANIMALS));
-  batch.set(animalRef, { ...animalData(animal), createdAt: serverTimestamp() });
+  const animalRef = doc(col(db, uid, ANIMALS));
+  batch.set(animalRef, { ...animalData(animal), ...created() });
   const reminder = vaccinationReminder(animalRef.id, animal, vaccinationTask);
-  if (reminder) batch.set(doc(collection(db, 'users', uid, REMINDERS)), reminderData(reminder));
+  if (reminder) batch.set(doc(col(db, uid, REMINDERS)), reminderData(reminder));
   report(batch.commit(), onError);
 }
 
@@ -302,10 +343,10 @@ export function updateAnimal(
     (async () => {
       const stale = await openLinkedReminders(db, uid, 'animalId', animalId);
       const batch = writeBatch(db);
-      batch.update(doc(db, 'users', uid, ANIMALS, animalId), animalData(animal));
+      batch.update(ref(db, uid, ANIMALS, animalId), { ...animalData(animal), ...touched() });
       stale.forEach((d) => batch.delete(d.ref));
       const reminder = vaccinationReminder(animalId, animal, vaccinationTask);
-      if (reminder) batch.set(doc(collection(db, 'users', uid, REMINDERS)), reminderData(reminder));
+      if (reminder) batch.set(doc(col(db, uid, REMINDERS)), reminderData(reminder));
       await batch.commit();
     })(),
     onError
@@ -318,7 +359,7 @@ export function deleteAnimal(db: Firestore, uid: string, animalId: string, onErr
     (async () => {
       const stale = await openLinkedReminders(db, uid, 'animalId', animalId);
       const batch = writeBatch(db);
-      batch.delete(doc(db, 'users', uid, ANIMALS, animalId));
+      batch.delete(ref(db, uid, ANIMALS, animalId));
       stale.forEach((d) => batch.delete(d.ref));
       await batch.commit();
     })(),
@@ -332,22 +373,23 @@ export function deleteAnimal(db: Firestore, uid: string, animalId: string, onErr
 
 export function addReminder(db: Firestore, uid: string, reminder: ReminderInput, onError: OnError) {
   const batch = writeBatch(db);
-  batch.set(doc(collection(db, 'users', uid, REMINDERS)), reminderData(reminder));
+  batch.set(doc(col(db, uid, REMINDERS)), reminderData(reminder));
   report(batch.commit(), onError);
 }
 
 export function completeReminder(db: Firestore, uid: string, reminderId: string, onError: OnError) {
   const batch = writeBatch(db);
-  batch.update(doc(db, 'users', uid, REMINDERS, reminderId), {
+  batch.update(ref(db, uid, REMINDERS, reminderId), {
     isCompleted: true,
     completedAt: serverTimestamp(),
+    ...touched(),
   });
   report(batch.commit(), onError);
 }
 
 export function deleteReminder(db: Firestore, uid: string, reminderId: string, onError: OnError) {
   const batch = writeBatch(db);
-  batch.delete(doc(db, 'users', uid, REMINDERS, reminderId));
+  batch.delete(ref(db, uid, REMINDERS, reminderId));
   report(batch.commit(), onError);
 }
 
@@ -370,15 +412,15 @@ function fieldData(field: FieldInput) {
 
 export function addField(db: Firestore, uid: string, field: FieldInput, onError: OnError): string {
   const batch = writeBatch(db);
-  const ref = doc(collection(db, 'users', uid, FIELDS));
-  batch.set(ref, { ...fieldData(field), createdAt: serverTimestamp() });
+  const fieldRef = doc(col(db, uid, FIELDS));
+  batch.set(fieldRef, { ...fieldData(field), ...created() });
   report(batch.commit(), onError);
-  return ref.id;
+  return fieldRef.id;
 }
 
 export function updateField(db: Firestore, uid: string, fieldId: string, field: FieldInput, onError: OnError) {
   const batch = writeBatch(db);
-  batch.update(doc(db, 'users', uid, FIELDS, fieldId), fieldData(field));
+  batch.update(ref(db, uid, FIELDS, fieldId), { ...fieldData(field), ...touched() });
   report(batch.commit(), onError);
 }
 
@@ -387,11 +429,11 @@ export function deleteField(db: Firestore, uid: string, fieldId: string, onError
   report(
     (async () => {
       const assigned = await getDocs(
-        query(collection(db, 'users', uid, ANIMALS), where('fieldId', '==', fieldId))
+        query(col(db, uid, ANIMALS), where('fieldId', '==', fieldId))
       );
       const batch = writeBatch(db);
-      batch.delete(doc(db, 'users', uid, FIELDS, fieldId));
-      assigned.docs.forEach((d) => batch.update(d.ref, { fieldId: null }));
+      batch.delete(ref(db, uid, FIELDS, fieldId));
+      assigned.docs.forEach((d) => batch.update(d.ref, { fieldId: null, ...touched() }));
       await batch.commit();
     })(),
     onError

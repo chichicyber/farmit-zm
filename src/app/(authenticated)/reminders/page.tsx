@@ -37,15 +37,20 @@ import {
   type ReminderPriority,
   type ReminderRecord,
 } from '@/lib/farm-data';
+import { LIMITS, REMINDER_CATEGORIES, REMINDER_PRIORITIES } from '@/lib/schema';
 
-const categories: ReminderCategory[] = ['Crops', 'Animals', 'General'];
-const priorities: ReminderPriority[] = ['High', 'Medium', 'Low'];
+const categories: readonly ReminderCategory[] = REMINDER_CATEGORIES;
+const priorities: readonly ReminderPriority[] = REMINDER_PRIORITIES;
 
 const reminderSchema = z.object({
-  task: z.string().trim().min(1, 'Describe the task'),
+  task: z
+    .string()
+    .trim()
+    .min(1, 'Describe the task')
+    .max(LIMITS.reminderTask, `Keep it under ${LIMITS.reminderTask} characters`),
   dueDate: z.string().min(1, 'Pick a due date'),
-  category: z.enum(['Crops', 'Animals', 'General']),
-  priority: z.enum(['High', 'Medium', 'Low']),
+  category: z.enum(REMINDER_CATEGORIES),
+  priority: z.enum(REMINDER_PRIORITIES),
 });
 
 type ReminderFormData = z.infer<typeof reminderSchema>;

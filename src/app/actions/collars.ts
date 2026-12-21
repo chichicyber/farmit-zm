@@ -9,7 +9,8 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { ensureAuthenticated } from '@/ai/auth-guard';
 import { adminDb } from '@/lib/firebase-admin';
-import { matchesHash, normaliseClaimCode, normaliseCollarId } from '@/lib/collars';
+import { matchesHash, normaliseClaimCode, normaliseCollarId, serverStamp } from '@/lib/collars';
+import { ANIMALS, COLLARS, USERS } from '@/lib/schema';
 
 export type CollarActionResult = { ok: true } | { ok: false; error: string };
 
@@ -35,8 +36,8 @@ export async function linkCollar(
   }
 
   const db = adminDb();
-  const collarRef = db.collection('collars').doc(collarId);
-  const animals = db.collection('users').doc(uid).collection('animal_tracking');
+  const collarRef = db.collection(COLLARS).doc(collarId);
+  const animals = db.collection(USERS).doc(uid).collection(ANIMALS);
   const animalRef = animals.doc(animalId);
 
   try {
@@ -60,14 +61,25 @@ export async function linkCollar(
 
       if (previousAnimalId && previousAnimalId !== animalId) {
         const prev = await tx.get(animals.doc(previousAnimalId));
-        if (prev.exists) tx.update(prev.ref, { collarId: null, lastPosition: null, outOfBounds: false });
+        if (prev.exists) tx.update(prev.ref, { collarId: null, lastPosition: null, outOfBounds: false, ...serverStamp() });
       }
       if (previousCollarId && previousCollarId !== collarId) {
-        tx.update(db.collection('collars').doc(previousCollarId), { animalId: null });
+        tx.update(db.collection(COLLARS).doc(previousCollarId), { animalId: null, updatedAt: FieldValue.serverTimestamp() });
       }
 
-      tx.update(collarRef, { ownerUid: uid, animalId, linkedAt: FieldValue.serverTimestamp() });
-      tx.update(animalRef, { collarId, lastPosition: null, outOfBounds: false, lowBatteryAlerted: false });
+      tx.update(collarRef, {
+        ownerUid: uid,
+        animalId,
+        linkedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      tx.update(animalRef, {
+        collarId,
+        lastPosition: null,
+        outOfBounds: false,
+        lowBatteryAlerted: false,
+        ...serverStamp(),
+      });
       return { ok: true } as const;
     });
   } catch (error) {
@@ -86,16 +98,18 @@ export async function unlinkCollar(idToken: string, animalId: string): Promise<C
   }
 
   const db = adminDb();
-  const animalRef = db.collection('users').doc(uid).collection('animal_tracking').doc(animalId);
+  const animalRef = db.collection(USERS).doc(uid).collection(ANIMALS).doc(animalId);
   try {
     await db.runTransaction(async (tx) => {
       const animal = await tx.get(animalRef);
       const collarId: string | null = animal.exists ? animal.get('collarId') ?? null : null;
       if (!collarId) return;
-      const collarRef = db.collection('collars').doc(collarId);
+      const collarRef = db.collection(COLLARS).doc(collarId);
       const collar = await tx.get(collarRef);
-      if (collar.exists && collar.get('ownerUid') === uid) tx.update(collarRef, { animalId: null });
-      tx.update(animalRef, { collarId: null, lastPosition: null, outOfBounds: false });
+      if (collar.exists && collar.get('ownerUid') === uid) {
+        tx.update(collarRef, { animalId: null, updatedAt: FieldValue.serverTimestamp() });
+      }
+      tx.update(animalRef, { collarId: null, lastPosition: null, outOfBounds: false, ...serverStamp() });
     });
     return { ok: true };
   } catch (error) {

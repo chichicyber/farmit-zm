@@ -6,6 +6,10 @@
  *   claimCodeHash  sha256 of the claim code printed on the collar's label; a farmer needs it to link
  *   ownerUid       the farmer who linked it (null until claimed)
  *   animalId       the animal wearing it (null when not on an animal)
+ *   lastSeenAt     when the collar last uploaded; battery its last reported charge
+ *
+ * Fixes are stored under users/{uid}/animal_tracking/{animalId}/positions with an expireAt
+ * date (POSITION_RETENTION_DAYS ahead) for a Firestore TTL policy to clear old history.
  *
  * Only the server reads or writes collars/*: the Firestore rules refuse all client access.
  */
@@ -14,10 +18,27 @@ import { createHash, timingSafeEqual } from 'crypto';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { adminDb } from './firebase-admin';
 import { fenceStatus, isValidLatLng, type LatLng } from './geo';
+import {
+  ANIMALS,
+  COLLARS,
+  FIELDS,
+  POSITIONS,
+  POSITION_RETENTION_DAYS,
+  REMINDERS,
+  SCHEMA_VERSION,
+  USERS,
+} from './schema';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Bookkeeping stamped on every document the server writes for a farmer. */
+export function serverStamp() {
+  return { updatedAt: FieldValue.serverTimestamp(), schemaVersion: SCHEMA_VERSION };
+}
 
 export const LOW_BATTERY_PERCENT = 20;
 /** Fixes older than this are kept in history but never become the "current" position. */
-const MAX_FIX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_FIX_AGE_MS = 7 * DAY_MS;
 
 export function sha256(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
@@ -53,7 +74,7 @@ type IngestResult =
  */
 export async function ingestFixes(collarId: string, key: string, fixes: Fix[]): Promise<IngestResult> {
   const db = adminDb();
-  const collarRef = db.collection('collars').doc(collarId);
+  const collarRef = db.collection(COLLARS).doc(collarId);
   const collarSnap = await collarRef.get();
   if (!collarSnap.exists || !matchesHash(key, collarSnap.get('keyHash'))) {
     return { status: 'unauthorized' };
@@ -66,25 +87,26 @@ export async function ingestFixes(collarId: string, key: string, fixes: Fix[]): 
 
   await collarRef.update({
     lastSeenAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
     ...(battery !== null ? { battery } : {}),
   });
 
   if (!ownerUid || !animalId) return { status: 'unlinked' };
 
-  const animalRef = db.collection('users').doc(ownerUid).collection('animal_tracking').doc(animalId);
+  const animalRef = db.collection(USERS).doc(ownerUid).collection(ANIMALS).doc(animalId);
   const [animalSnap, fieldsSnap] = await Promise.all([
     animalRef.get(),
-    db.collection('users').doc(ownerUid).collection('fields').get(),
+    db.collection(USERS).doc(ownerUid).collection(FIELDS).get(),
   ]);
 
   // The animal was deleted in the app: free the collar so it can go on another animal.
   if (!animalSnap.exists || animalSnap.get('collarId') !== collarId) {
-    await collarRef.update({ animalId: null });
+    await collarRef.update({ animalId: null, updatedAt: FieldValue.serverTimestamp() });
     return { status: 'unlinked' };
   }
 
   const batch = db.batch();
-  const positions = animalRef.collection('positions');
+  const positions = animalRef.collection(POSITIONS);
   for (const fix of fixes) {
     batch.set(positions.doc(), {
       lat: fix.lat,
@@ -92,6 +114,9 @@ export async function ingestFixes(collarId: string, key: string, fixes: Fix[]): 
       at: Timestamp.fromDate(fix.at),
       battery: fix.battery ?? null,
       collarId,
+      receivedAt: FieldValue.serverTimestamp(),
+      expireAt: Timestamp.fromMillis(fix.at.getTime() + POSITION_RETENTION_DAYS * DAY_MS),
+      schemaVersion: SCHEMA_VERSION,
     });
   }
 
@@ -115,9 +140,10 @@ export async function ingestFixes(collarId: string, key: string, fixes: Fix[]): 
         battery,
       },
       outOfBounds: isOut,
+      ...serverStamp(),
     };
 
-    const reminders = db.collection('users').doc(ownerUid).collection('reminders');
+    const reminders = db.collection(USERS).doc(ownerUid).collection(REMINDERS);
     if (isOut && !wasOut) {
       batch.set(reminders.doc(), {
         task: `${tagId} has left its field. Check the animal map.`,
@@ -126,6 +152,7 @@ export async function ingestFixes(collarId: string, key: string, fixes: Fix[]): 
         priority: 'High',
         isCompleted: false,
         createdAt: FieldValue.serverTimestamp(),
+        ...serverStamp(),
         animalId,
         kind: 'geofence',
       });
@@ -140,6 +167,7 @@ export async function ingestFixes(collarId: string, key: string, fixes: Fix[]): 
         priority: 'Medium',
         isCompleted: false,
         createdAt: FieldValue.serverTimestamp(),
+        ...serverStamp(),
         animalId,
         kind: 'battery',
       });

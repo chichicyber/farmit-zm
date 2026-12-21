@@ -8,7 +8,11 @@
  *   - "groq":       Groq free tier (very fast). Key: GROQ_API_KEY. Model: GROQ_MODEL.
  *   - "mistral":    Mistral free mode. Key: MISTRAL_API_KEY. Model: MISTRAL_MODEL.
  *   - "openrouter": free models on OpenRouter. Key: OPENROUTER_API_KEY. Model: OPENROUTER_MODEL
- *                   (+ OPENROUTER_FALLBACK_MODELS, comma-separated).
+ *                   (+ OPENROUTER_FALLBACK_MODELS, comma-separated) for text: free first, then a cheap
+ *                   paid model only when the free one is busy. Photos go to OPENROUTER_PHOTO_MODEL
+ *                   (paid). Paid models need a little OpenRouter credit; without it only free text works.
+ *                   Only routed to providers that store nothing and train on nothing (zero data
+ *                   retention) unless OPENROUTER_ZDR=off.
  *   - "claude":     Anthropic Claude (paid). Key: ANTHROPIC_API_KEY. Only used when named.
  *
  * AI_PROVIDER sets the order, e.g. "groq,gemini" (default "gemini"). Every other free provider
@@ -48,6 +52,8 @@ const NOT_CONFIGURED = 'The AI service is not configured correctly. Please conta
 const UNREACHABLE = 'The AI service could not be reached. Please try again.';
 const LIMIT_REACHED = "Today's free AI limit has been reached. Please try again later.";
 const EMPTY = 'The AI returned an empty answer. Please try again.';
+const PHOTO_PAUSED = 'Photo scanning is not available right now. Please describe the problem in words instead.';
+const BUSY = 'The AI is busy right now. Please try again in a few minutes.';
 
 const SUPPORTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 
@@ -126,11 +132,13 @@ type CompatibleProvider = {
   name: string;
   url: string;
   keyEnv: string;
-  /** Models tried in order (first is the main one). */
-  models: () => string[];
+  /** Models tried in order (first is the main one); hasPhoto lets a provider pick photo models. */
+  models: (hasPhoto: boolean) => string[];
   /** Mistral wants image_url as a plain string; the others take { url }. */
   imageUrlAsString?: boolean;
   headers?: Record<string, string>;
+  /** Extra fields for the request body (e.g. OpenRouter's provider routing). */
+  extraBody?: () => Record<string, unknown>;
   /** Extra log hints for errors that need a setting changed on the provider's site. */
   explain?: (status: number, detail: string) => void;
 };
@@ -145,8 +153,33 @@ function envModels(primaryEnv: string, defaultPrimary: string, fallbackEnv?: str
   };
 }
 
-/** OpenRouter's router that picks any available free model able to handle the request (photos included). */
-export const DEFAULT_OPENROUTER_MODEL = 'openrouter/free';
+/**
+ * The only free chat model OpenRouter serves from a zero-data-retention provider (checked 2026-12-21).
+ * Text only, and one shared provider, so it is often rate-limited ("overloaded").
+ */
+export const DEFAULT_OPENROUTER_MODEL = 'z-ai/glm-5.3:free';
+
+/**
+ * Text backups: any free zero-retention model, then a cheap paid one (z-ai/glm-5.3-flash,
+ * ~$0.04 in / $0.13 out per million tokens: ~$0.0001 a question) used only when the free ones are busy.
+ */
+const DEFAULT_OPENROUTER_FALLBACKS = ['openrouter/free', 'z-ai/glm-5.3-flash'];
+
+/**
+ * No free photo model is zero-retention, so photos use paid zero-retention models that read photos
+ * (~$0.06 in / $0.13 out per million tokens: a photo question costs ~$0.0002). ":tee" models are
+ * avoided: they refuse requests that need OpenRouter's content moderation.
+ */
+export const DEFAULT_OPENROUTER_PHOTO_MODEL = 'google/gemma-3-27b-it';
+const DEFAULT_OPENROUTER_PHOTO_FALLBACKS = ['qwen/qwen4-35b-a3b'];
+
+const openRouterTextModels = envModels('OPENROUTER_MODEL', DEFAULT_OPENROUTER_MODEL, 'OPENROUTER_FALLBACK_MODELS', DEFAULT_OPENROUTER_FALLBACKS);
+const openRouterPhotoModels = envModels('OPENROUTER_PHOTO_MODEL', DEFAULT_OPENROUTER_PHOTO_MODEL, 'OPENROUTER_PHOTO_FALLBACK_MODELS', DEFAULT_OPENROUTER_PHOTO_FALLBACKS);
+
+/** On unless OPENROUTER_ZDR=off: OpenRouter may only use providers that store and train on nothing. */
+export function openRouterZeroRetention(): boolean {
+  return (process.env.OPENROUTER_ZDR || 'on').toLowerCase() !== 'off';
+}
 
 /**
  * Default models. Free lineups change often, so each can be replaced with an environment
@@ -173,17 +206,22 @@ const OPENROUTER: CompatibleProvider = {
   name: 'openrouter',
   url: 'https://openrouter.ai/api/v1/chat/completions',
   keyEnv: 'OPENROUTER_API_KEY',
-  models: envModels('OPENROUTER_MODEL', DEFAULT_OPENROUTER_MODEL, 'OPENROUTER_FALLBACK_MODELS', [
-    'google/gemma-4-31b-it:free',
-    'nvidia/nemotron-3.5-super-vl:free',
-    'google/gemma-4-26b-a4b-it:free',
-  ]),
+  // Text: free models first (openrouter/free picks any free one; with zero retention on, only those),
+  // then a cheap paid one. Photos: paid photo models.
+  models: (hasPhoto) => (hasPhoto ? openRouterPhotoModels() : openRouterTextModels()),
   // Optional: shows the app's name on the OpenRouter dashboard
   headers: { 'X-Title': 'Farmit-ZM' },
+  // Reject any provider endpoint that stores prompts (zdr) or trains on them (data_collection)
+  extraBody: () => (openRouterZeroRetention() ? { provider: { zdr: true, data_collection: 'deny' } } : {}),
   explain: (status, detail) => {
-    if (status === 402) console.error('[openrouter] Payment required: only ":free" models work without credit.');
-    if (/data policy|privacy/i.test(detail)) {
-      console.error('[openrouter] Turn on free model endpoints at openrouter.ai/settings/privacy.');
+    if (status === 402) console.error('[openrouter] Payment required: add credit at openrouter.ai/settings/credits for photos and busy-time text.');
+    if (/data policy|privacy|no endpoints/i.test(detail)) {
+      console.error(
+        openRouterZeroRetention()
+          ? '[openrouter] No zero-data-retention provider serves this model for this request. ' +
+            'Pick a model with a zero-retention endpoint (OPENROUTER_MODEL / OPENROUTER_PHOTO_MODEL).'
+          : '[openrouter] Turn on free model endpoints at openrouter.ai/settings/privacy.'
+      );
     }
   },
 };
@@ -211,6 +249,7 @@ async function askCompatibleModel(
           { role: 'system', content: system },
           { role: 'user', content },
         ],
+        ...provider.extraBody?.(),
       }),
       signal: AbortSignal.timeout(60_000),
     });
@@ -240,8 +279,13 @@ async function askCompatibleModel(
     if (status === 429) {
       throw new AIError(LIMIT_REACHED, true);
     }
-    // 400 (model can't take this input), 402, 404 (model gone), 5xx (provider down): another model may work
-    throw new AIError(status === 402 ? NOT_CONFIGURED : UNREACHABLE, true);
+    // 402: no credit for a paid model. Photos: ask for words instead. Text: the free models were busy.
+    if (status === 402) {
+      const hasPhoto = content.some((part) => part.type === 'image_url');
+      throw new AIError(hasPhoto ? PHOTO_PAUSED : BUSY, true);
+    }
+    // 400 (model can't take this input), 404 (model gone), 5xx (provider down): another model may work
+    throw new AIError(UNREACHABLE, true);
   }
 
   const answer = (data?.choices?.[0]?.message?.content ?? '').trim();
@@ -270,11 +314,14 @@ async function askCompatible(provider: CompatibleProvider, { system, text, image
   content.push({ type: 'text', text });
 
   let lastError: unknown;
-  for (const model of provider.models()) {
+  for (const model of provider.models(Boolean(imageDataUrl))) {
     try {
       return await askCompatibleModel(provider, apiKey, model, system, content);
     } catch (error) {
-      lastError = error;
+      // "busy"/"no credit" from a later paid model shouldn't hide a free model's "limit reached"
+      if (!(lastError instanceof AIError && lastError.message === LIMIT_REACHED && error instanceof AIError && error.message === BUSY)) {
+        lastError = error;
+      }
       // A rejected key fails the same way for every model of this provider
       if (error instanceof AIError && (!error.retry || error.message === NOT_CONFIGURED)) break;
     }

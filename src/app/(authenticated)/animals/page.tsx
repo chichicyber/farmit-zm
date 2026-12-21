@@ -80,6 +80,7 @@ import {
   updateAnimal,
   type AnimalRecord,
 } from '@/lib/farm-data';
+import { ANIMAL_TYPES, HEALTH_STATUSES, LIMITS } from '@/lib/schema';
 
 const optionalNumber = (min: number, max: number) =>
   z.preprocess(
@@ -88,11 +89,18 @@ const optionalNumber = (min: number, max: number) =>
   );
 
 const animalSchema = z.object({
-  tagId: z.string().trim().min(1, 'Tag ID is required'),
+  tagId: z
+    .string()
+    .trim()
+    .min(1, 'Tag ID is required')
+    .max(LIMITS.tagId, `Keep it under ${LIMITS.tagId} characters`),
   animalType: z.string().min(1, 'Animal type is required'),
   healthStatus: z.string().min(1, 'Health status is required'),
   nextVaccinationDate: z.string().min(1, 'Next vaccination date is required'),
-  feedingSchedule: z.string().optional(),
+  feedingSchedule: z
+    .string()
+    .max(LIMITS.feedingSchedule, `Keep it under ${LIMITS.feedingSchedule} characters`)
+    .optional(),
   locationLatitude: optionalNumber(-90, 90),
   locationLongitude: optionalNumber(-180, 180),
   fieldId: z.string().optional(),
@@ -118,8 +126,8 @@ type Animal = {
   outOfBounds?: boolean;
 };
 
-const healthStatuses = ['Healthy', 'Under Observation', 'Sick'];
-const animalTypes = ['Cattle', 'Goat', 'Chicken', 'Pig', 'Sheep'];
+const healthStatuses = HEALTH_STATUSES;
+const animalTypes = ANIMAL_TYPES;
 const filterAnimalTypes = ['All', ...animalTypes];
 
 const emptyForm: AnimalFormData = {
