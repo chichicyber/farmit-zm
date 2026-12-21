@@ -25,6 +25,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { useFirestore, useDoc, useMemoFirebase, useAuth } from '@/firebase';
 import { doc } from 'firebase/firestore';
+import { USERS } from '@/lib/schema';
 import { FcmHandler } from '@/components/fcm-handler';
 import { useLanguage } from '@/contexts/language-context';
 import { LanguageSwitcher } from '@/components/language-switcher';
@@ -76,7 +77,7 @@ function AuthenticatedLayoutContent({ children }: { children: React.ReactNode })
 
   const userProfileRef = useMemoFirebase(() => {
     if (!auth.currentUser?.uid || !firestore) return null;
-    return doc(firestore, 'users', auth.currentUser.uid);
+    return doc(firestore, USERS, auth.currentUser.uid);
   }, [auth.currentUser?.uid, firestore]);
 
   const { data: userProfile } = useDoc<UserProfile>(userProfileRef);

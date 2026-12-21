@@ -1,58 +1,336 @@
 rules_version = '2';
+
+// FarmIt-ZM security rules.
+//
+// The data model is documented in docs/data-model.md and typed in src/lib/schema.ts. Keep the
+// three in step: a field the app starts writing must be allowed here, or the write is refused.
+//
+// Principles:
+//   * Every farmer's records live under users/{uid}; only that farmer writes them.
+//   * Every write is checked: known fields only, right types, sensible sizes.
+//   * Fields the server owns (collar position, fence status, collar link) cannot be written
+//     from the app. The server uses the Admin SDK, which skips these rules.
+//   * Anything not listed here is refused, so a new collection must be added on purpose.
+//
+// Tests: npm run test:rules (runs tests/firestore.rules.test.mjs in the Firestore emulator).
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isOwner(userId) {
-      // Checks if the requesting user is the owner of the document.
-      return request.auth != null && request.auth.uid == userId;
+    // ---------------------------------------------------------------- who is asking
+
+    function signedIn() {
+      return request.auth != null;
     }
 
+    function isOwner(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    // Admins: an `admin` custom claim (preferred, set with the Admin SDK), the founder's
+    // account, or role "admin" on the user's profile (which only an admin can set).
     function isAdmin() {
-      // Safely checks if the user has an 'admin' role or is the designated admin email.
-      return request.auth != null 
-             && (request.auth.token.email == "henrychemba@gmail.com"
-                 || (exists(/databases/$(database)/documents/users/$(request.auth.uid)) 
-                     && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'));
+      return signedIn()
+        && (request.auth.token.get('admin', false) == true
+            || request.auth.token.get('email', '') == 'henrychemba@gmail.com'
+            || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'admin');
+    }
+
+    // ---------------------------------------------------------------- what is written
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    // Keys a write adds, changes or removes: all of them on create, only the changed ones on
+    // update (so older documents with extra fields can still be edited).
+    function writtenKeys() {
+      return resource == null
+        ? incoming().keys()
+        : incoming().diff(resource.data).affectedKeys();
+    }
+
+    function writes(field) {
+      return writtenKeys().hasAny([field]);
+    }
+
+    function onlyWrites(fields) {
+      return writtenKeys().hasOnly(fields);
+    }
+
+    function isText(value, min, max) {
+      return value is string && value.size() >= min && value.size() <= max;
+    }
+
+    // Absent, null, or text up to max characters.
+    function optionalText(field, max) {
+      return !writes(field)
+        || incoming().get(field, null) == null
+        || isText(incoming()[field], 0, max);
+    }
+
+    // A document id held in a link field (cropId, fieldId...): absent, null, or a plausible id.
+    function optionalId(field) {
+      return !writes(field)
+        || incoming().get(field, null) == null
+        || isText(incoming()[field], 1, 128);
+    }
+
+    function isTimestamp(field) {
+      return incoming()[field] is timestamp;
+    }
+
+    // createdAt is set once, by the server clock (serverTimestamp()), and never changed.
+    function createdNow() {
+      return incoming().createdAt == request.time;
+    }
+
+    // updatedAt, when written, must be the server clock too: integrations sync on it.
+    function updatedAtValid() {
+      return !writes('updatedAt') || incoming().updatedAt == request.time;
+    }
+
+    function schemaVersionValid() {
+      return !writes('schemaVersion') || (incoming().schemaVersion is int && incoming().schemaVersion >= 1);
+    }
+
+    // Bookkeeping fields every record may carry.
+    function metaValid() {
+      return updatedAtValid() && schemaVersionValid();
+    }
+
+    function optionalCoordinate(field, limit) {
+      return !writes(field)
+        || incoming().get(field, null) == null
+        || (incoming()[field] is number && incoming()[field] >= -limit && incoming()[field] <= limit);
+    }
+
+    // ---------------------------------------------------------------- user profiles
+
+    function farmerRoles() {
+      return ['farmer', 'student', 'user'];
+    }
+
+    function allRoles() {
+      return ['farmer', 'student', 'user', 'admin'];
+    }
+
+    function profileFields() {
+      return ['uid', 'firstName', 'lastName', 'email', 'role', 'createdAt', 'updatedAt',
+              'schemaVersion', 'phone', 'district', 'province', 'language', 'photoURL'];
+    }
+
+    // Details a farmer may change on their own profile (not role, uid, email or createdAt).
+    function selfEditableProfileFields() {
+      return ['firstName', 'lastName', 'phone', 'district', 'province', 'language', 'photoURL',
+              'updatedAt', 'schemaVersion'];
+    }
+
+    function profileValid(userId, roles) {
+      return (!writes('uid') || incoming().uid == userId)
+        && (!writes('firstName') || isText(incoming().firstName, 1, 80))
+        && (!writes('lastName') || isText(incoming().lastName, 1, 80))
+        && (!writes('email') || isText(incoming().email, 3, 254))
+        && (!writes('role') || incoming().role in roles)
+        && optionalText('phone', 32)
+        && optionalText('district', 80)
+        && optionalText('province', 80)
+        && optionalText('language', 8)
+        && optionalText('photoURL', 2048)
+        && metaValid();
     }
 
     match /users/{userId} {
-      // READ: A user can get their own profile, or an admin can get any profile.
       allow get: if isOwner(userId) || isAdmin();
-      
-      // LIST: Only admins can list all users.
       allow list: if isAdmin();
-      
-      // CREATE: A user can create their own profile, or an admin can create any profile.
-      allow create: if isOwner(userId) || isAdmin();
 
-      // UPDATE: A user can update their own profile, but cannot change their role.
-      // An admin can update any part of any user's profile.
-      allow update: if (isOwner(userId) && request.resource.data.role == resource.data.role) || isAdmin();
+      // A farmer creates their own profile at sign-up, as a farmer, student or user: never
+      // as an admin. An admin may create any profile (the admin page adds users).
+      allow create: if onlyWrites(profileFields())
+        && incoming().keys().hasAll(['uid', 'firstName', 'lastName', 'email', 'role'])
+        && (!writes('createdAt') || createdNow())
+        && ((isOwner(userId) && profileValid(userId, farmerRoles()))
+            || (isAdmin() && profileValid(userId, allRoles())));
 
-      // DELETE: Deleting users from the client is not allowed.
+      allow update: if (isOwner(userId)
+                        && onlyWrites(selfEditableProfileFields())
+                        && profileValid(userId, farmerRoles()))
+                    || (isAdmin()
+                        && onlyWrites(profileFields())
+                        && !writes('uid')
+                        && !writes('createdAt')
+                        && profileValid(userId, allRoles()));
+
+      // Accounts are removed with the Admin SDK (so Auth and data go together), not the app.
       allow delete: if false;
 
-      // Recursive wildcard for all user-owned data (reminders, crops, animals, etc.)
-      match /{allSubcollections=**} {
-        allow read, write: if isOwner(userId) || isAdmin();
+      // ------------------------------------------------------------ crops
+
+      match /crop_tracking/{cropId} {
+        function cropValid() {
+          return (!writes('cropType') || isText(incoming().cropType, 1, 80))
+            && (!writes('growthStage') || isText(incoming().growthStage, 1, 40))
+            && (!writes('plantingDate') || isTimestamp('plantingDate'))
+            && (!writes('expectedHarvestDate') || isTimestamp('expectedHarvestDate'))
+            && (!(writes('plantingDate') || writes('expectedHarvestDate'))
+                || incoming().expectedHarvestDate >= incoming().plantingDate)
+            && optionalId('fieldId')
+            && optionalText('notes', 2000)
+            && metaValid();
+        }
+
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId)
+          && onlyWrites(['cropType', 'growthStage', 'plantingDate', 'expectedHarvestDate',
+                         'fieldId', 'notes', 'createdAt', 'updatedAt', 'schemaVersion'])
+          && incoming().keys().hasAll(['cropType', 'growthStage', 'plantingDate', 'expectedHarvestDate'])
+          && createdNow()
+          && cropValid();
+        allow update: if isOwner(userId)
+          && onlyWrites(['cropType', 'growthStage', 'plantingDate', 'expectedHarvestDate',
+                         'fieldId', 'notes', 'updatedAt', 'schemaVersion'])
+          && cropValid();
+        allow delete: if isOwner(userId);
+      }
+
+      // ------------------------------------------------------------ animals
+
+      match /animal_tracking/{animalId} {
+        // collarId, lastPosition, outOfBounds and lowBatteryAlerted are server-owned: they
+        // are missing from these lists on purpose.
+        function animalFields() {
+          return ['tagId', 'animalType', 'healthStatus', 'nextVaccinationDate', 'feedingSchedule',
+                  'locationLatitude', 'locationLongitude', 'fieldId', 'notes',
+                  'updatedAt', 'schemaVersion'];
+        }
+
+        function animalValid() {
+          return (!writes('tagId') || isText(incoming().tagId, 1, 64))
+            && (!writes('animalType') || isText(incoming().animalType, 1, 40))
+            && (!writes('healthStatus') || isText(incoming().healthStatus, 1, 40))
+            && (!writes('nextVaccinationDate') || isTimestamp('nextVaccinationDate'))
+            && optionalText('feedingSchedule', 500)
+            && optionalCoordinate('locationLatitude', 90)
+            && optionalCoordinate('locationLongitude', 180)
+            && optionalId('fieldId')
+            && optionalText('notes', 2000)
+            && metaValid();
+        }
+
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId)
+          && onlyWrites(animalFields().concat(['createdAt']))
+          && incoming().keys().hasAll(['tagId', 'animalType', 'healthStatus', 'nextVaccinationDate'])
+          && createdNow()
+          && animalValid();
+        allow update: if isOwner(userId)
+          && onlyWrites(animalFields())
+          && animalValid();
+        allow delete: if isOwner(userId);
+
+        // Collar fix history: written only by the server.
+        match /positions/{positionId} {
+          allow read: if isOwner(userId) || isAdmin();
+          allow write: if false;
+        }
+      }
+
+      // ------------------------------------------------------------ reminders
+
+      match /reminders/{reminderId} {
+        function reminderValid() {
+          return (!writes('task') || isText(incoming().task, 1, 300))
+            && (!writes('dueDate') || isTimestamp('dueDate'))
+            && (!writes('category') || incoming().category in ['Crops', 'Animals', 'General'])
+            && (!writes('priority') || incoming().priority in ['High', 'Medium', 'Low'])
+            && (!writes('isCompleted') || incoming().isCompleted is bool)
+            // Completing stamps the server time; reopening clears it.
+            && (!writes('completedAt')
+                || (incoming().isCompleted == true && incoming().completedAt == request.time)
+                || (incoming().isCompleted == false && incoming().get('completedAt', null) == null))
+            && optionalId('cropId')
+            && optionalId('animalId')
+            && metaValid();
+        }
+
+        allow read: if isOwner(userId) || isAdmin();
+        // `kind` (geofence, battery) marks alerts the server raises; the app cannot set it.
+        allow create: if isOwner(userId)
+          && onlyWrites(['task', 'dueDate', 'category', 'priority', 'isCompleted', 'cropId',
+                         'animalId', 'createdAt', 'updatedAt', 'schemaVersion'])
+          && incoming().keys().hasAll(['task', 'dueDate', 'category', 'priority', 'isCompleted'])
+          && incoming().isCompleted == false
+          && createdNow()
+          && reminderValid();
+        allow update: if isOwner(userId)
+          && onlyWrites(['task', 'dueDate', 'category', 'priority', 'isCompleted', 'completedAt',
+                         'updatedAt', 'schemaVersion'])
+          && reminderValid();
+        allow delete: if isOwner(userId);
+      }
+
+      // ------------------------------------------------------------ fields (geofences)
+
+      match /fields/{fieldId} {
+        function fieldValid() {
+          return (!writes('name') || isText(incoming().name, 1, 60))
+            && (!writes('points') || (incoming().points is list
+                                      && incoming().points.size() >= 3
+                                      && incoming().points.size() <= 500))
+            && (!writes('color') || (incoming().color is string
+                                     && incoming().color.matches('^#[0-9a-fA-F]{6}$')))
+            && metaValid();
+        }
+
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId)
+          && onlyWrites(['name', 'points', 'color', 'createdAt', 'updatedAt', 'schemaVersion'])
+          && incoming().keys().hasAll(['name', 'points'])
+          && createdNow()
+          && fieldValid();
+        allow update: if isOwner(userId)
+          && onlyWrites(['name', 'points', 'color', 'updatedAt', 'schemaVersion'])
+          && fieldValid();
+        allow delete: if isOwner(userId);
+      }
+
+      // ------------------------------------------------------------ Farm Doctor history
+
+      match /diagnoses/{diagnosisId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId)
+          && onlyWrites(['userId', 'question', 'diagnosis', 'createdAt', 'schemaVersion'])
+          && incoming().keys().hasAll(['question', 'diagnosis'])
+          && (!writes('userId') || incoming().userId == userId)
+          && isText(incoming().question, 0, 4000)
+          && isText(incoming().diagnosis, 1, 20000)
+          && createdNow()
+          && schemaVersionValid();
+        allow update: if false;
+        allow delete: if isOwner(userId);
+      }
+
+      // AI advice history: shown on the admin page; written by the server only.
+      match /advices/{adviceId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow write: if false;
       }
     }
 
-    // Tracking collar registry: secret-key hashes and claim-code hashes. Only the server
-    // (Admin SDK, which skips these rules) reads or writes it; farmers see collar data on their
-    // animals instead.
+    // Tracking collar registry: secret-key hashes and claim-code hashes. Only the server reads
+    // or writes it; farmers see collar data on their animals instead.
     match /collars/{collarId} {
       allow read, write: if false;
     }
 
-    // Rules for public, read-only lesson collections
+    // Lessons: readable by anyone signed in, published from the console or the Admin SDK.
     match /crop_lessons/{lessonId} {
-      allow read: if request.auth != null;
+      allow read: if signedIn();
       allow write: if false;
     }
 
     match /animal_lessons/{animalLessonId} {
-      allow read: if request.auth != null;
+      allow read: if signedIn();
       allow write: if false;
     }
   }

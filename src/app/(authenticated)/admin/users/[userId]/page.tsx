@@ -7,6 +7,7 @@ import {
   useMemoFirebase,
 } from '@/firebase';
 import { collection, doc, Timestamp } from 'firebase/firestore';
+import { ADVICES, ANIMALS, CROPS, DIAGNOSES, USERS } from '@/lib/schema';
 import {
   Card,
   CardContent,
@@ -61,7 +62,7 @@ export default function UserStatisticsPage({
   const firestore = useFirestore();
 
   const userRef = useMemoFirebase(
-    () => (firestore ? doc(firestore, 'users', userId) : null),
+    () => (firestore ? doc(firestore, USERS, userId) : null),
     [firestore, userId]
   );
   const { data: user, isLoading: isUserLoading, error: userError } = useDoc<UserProfile>(userRef);
@@ -69,7 +70,7 @@ export default function UserStatisticsPage({
   const cropsQuery = useMemoFirebase(
     () =>
       firestore
-        ? collection(firestore, 'users', userId, 'crop_tracking')
+        ? collection(firestore, USERS, userId, CROPS)
         : null,
     [firestore, userId]
   );
@@ -79,7 +80,7 @@ export default function UserStatisticsPage({
   const animalsQuery = useMemoFirebase(
     () =>
       firestore
-        ? collection(firestore, 'users', userId, 'animal_tracking')
+        ? collection(firestore, USERS, userId, ANIMALS)
         : null,
     [firestore, userId]
   );
@@ -89,7 +90,7 @@ export default function UserStatisticsPage({
   const advicesQuery = useMemoFirebase(
     () =>
       firestore
-        ? collection(firestore, 'users', userId, 'advices')
+        ? collection(firestore, USERS, userId, ADVICES)
         : null,
     [firestore, userId]
   );
@@ -99,7 +100,7 @@ export default function UserStatisticsPage({
   const diagnosesQuery = useMemoFirebase(
     () =>
       firestore
-        ? collection(firestore, 'users', userId, 'diagnoses')
+        ? collection(firestore, USERS, userId, DIAGNOSES)
         : null,
     [firestore, userId]
   );
