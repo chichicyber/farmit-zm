@@ -68,11 +68,12 @@ async function postJson(url, headers, body) {
   return data;
 }
 
-function compatible(url, key, model, imageAsString, extraHeaders = {}) {
+function compatible(url, key, model, imageAsString, extraHeaders = {}, extraBody = {}) {
   const ask = async (content) => {
     const data = await postJson(url, { Authorization: `Bearer ${key}`, ...extraHeaders }, {
       model,
       messages: [{ role: 'system', content: 'You are Farm Doctor.' }, { role: 'user', content }],
+      ...extraBody,
     });
     const text = data?.choices?.[0]?.message?.content?.trim();
     if (!text) throw new Error('empty answer');
@@ -112,8 +113,9 @@ const providers = [
     (k, m) => compatible('https://api.groq.com/openai/v1/chat/completions', k, m, false), 'https://console.groq.com/keys'],
   ['mistral', 'MISTRAL_API_KEY', 'MISTRAL_MODEL', 'mistral-small-latest',
     (k, m) => compatible('https://api.mistral.ai/v1/chat/completions', k, m, true), 'https://console.mistral.ai/api-keys'],
-  ['openrouter', 'OPENROUTER_API_KEY', 'OPENROUTER_MODEL', 'openrouter/free',
-    (k, m) => compatible('https://openrouter.ai/api/v1/chat/completions', k, m, false, { 'X-Title': 'Farmit-ZM' }), 'https://openrouter.ai/keys'],
+  ['openrouter', 'OPENROUTER_API_KEY', 'OPENROUTER_MODEL', 'z-ai/glm-5.3:free',
+    (k, m) => compatible('https://openrouter.ai/api/v1/chat/completions', k, m, false, { 'X-Title': 'Farmit-ZM' },
+      { provider: { zdr: true, data_collection: 'deny' } }), 'https://openrouter.ai/keys'],
 ];
 
 let working = 0;

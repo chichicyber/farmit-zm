@@ -5,3 +5,54 @@ runConfig:
   # Increase this value if you'd like to automatically spin up
   # more instances in response to increased traffic.
   maxInstances: 1
+
+# AI settings, read by src/ai/llm.ts on the server.
+# A secret must exist in Cloud Secret Manager before rollout, or the rollout fails. Create one with:
+#   npx firebase-tools apphosting:secrets:set OPENROUTER_API_KEY
+# (it asks for the value and offers to grant the backend access: answer yes).
+env:
+  # Which AI is asked first. The other providers below are tried as backups when their key is set.
+  - variable: AI_PROVIDER
+    value: openrouter
+    availability:
+      - RUNTIME
+
+  # OpenRouter key (free models). Server-only: never exposed to the browser.
+  - variable: OPENROUTER_API_KEY
+    secret: OPENROUTER_API_KEY
+    availability:
+      - RUNTIME
+
+  # OpenRouter only routes to providers that store and train on nothing (zero data retention).
+  # This is the default; it is written here so it is never switched off by accident.
+  - variable: OPENROUTER_ZDR
+    value: "on"
+    availability:
+      - RUNTIME
+
+  # Optional: pin the OpenRouter models instead of the defaults in src/ai/llm.ts
+  # (z-ai/glm-5.3:free, then openrouter/free). Each must have a zero-retention endpoint.
+  # - variable: OPENROUTER_MODEL
+  #   value: z-ai/glm-5.3:free
+  #   availability:
+  #     - RUNTIME
+  # Photos use a paid zero-retention model (default google/gemma-4-26b-a4b-it:tee, ~$0.0001 a photo).
+  # It works as soon as the OpenRouter account has credit; text questions stay on the free models.
+  # - variable: OPENROUTER_PHOTO_MODEL
+  #   value: google/gemma-4-26b-a4b-it:tee
+  #   availability:
+  #     - RUNTIME
+
+  # Optional free backups. Uncomment one only after creating its secret with apphosting:secrets:set.
+  # - variable: GOOGLE_GENAI_API_KEY
+  #   secret: GOOGLE_GENAI_API_KEY
+  #   availability:
+  #     - RUNTIME
+  # - variable: GROQ_API_KEY
+  #   secret: GROQ_API_KEY
+  #   availability:
+  #     - RUNTIME
+  # - variable: MISTRAL_API_KEY
+  #   secret: MISTRAL_API_KEY
+  #   availability:
+  #     - RUNTIME

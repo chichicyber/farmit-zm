@@ -13,11 +13,18 @@ if (existsSync('.env.local')) process.loadEnvFile('.env.local');
 
 // Same cleanup and model order as src/ai/llm.ts
 const key = (process.env.OPENROUTER_API_KEY ?? '').trim().replace(/^["']|["']$/g, '').trim();
-const primary = process.env.OPENROUTER_MODEL?.trim() || 'openrouter/free';
+const primary = process.env.OPENROUTER_MODEL?.trim() || 'z-ai/glm-5.3:free';
 const fallbacks = process.env.OPENROUTER_FALLBACK_MODELS
   ? process.env.OPENROUTER_FALLBACK_MODELS.split(',').map((m) => m.trim()).filter(Boolean)
-  : ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-super-vl:free', 'google/gemma-4-26b-a4b-it:free'];
+  : ['openrouter/free'];
+// Same zero-data-retention routing as the app
+const zdr = (process.env.OPENROUTER_ZDR || 'on').toLowerCase() !== 'off';
+const routing = zdr ? { provider: { zdr: true, data_collection: 'deny' } } : {};
 const models = [primary, ...fallbacks.filter((m) => m !== primary)];
+// Photos use a paid zero-retention model (needs credit), as in the app
+const photoPrimary = process.env.OPENROUTER_PHOTO_MODEL?.trim() || 'google/gemma-4-26b-a4b-it:tee';
+const photoFallbacks = (process.env.OPENROUTER_PHOTO_FALLBACK_MODELS ?? '').split(',').map((m) => m.trim()).filter(Boolean);
+const photoModels = [photoPrimary, ...photoFallbacks.filter((m) => m !== photoPrimary)];
 
 /** A 64x64 leaf-green PNG, built here so the test needs no image file. */
 function testPhoto() {
@@ -58,6 +65,7 @@ async function ask(model, content) {
           { role: 'system', content: 'You are Farm Doctor. Answer in one short sentence.' },
           { role: 'user', content },
         ],
+        ...routing,
       }),
       signal: AbortSignal.timeout(60_000),
     });
@@ -79,6 +87,7 @@ if (!key) {
   console.log('OPENROUTER_API_KEY is not set. Put it in .env.local (OPENROUTER_API_KEY=sk-or-...) and run again.');
   process.exit(1);
 }
+console.log(`Zero data retention: ${zdr ? 'on (only providers that store and train on nothing)' : 'OFF'}`);
 console.log(`Key loaded: starts "${key.slice(0, 6)}...", ${key.length} characters`);
 if (!key.startsWith('sk-or-')) console.log('  ! OpenRouter keys normally start with "sk-or-": check what was pasted');
 
@@ -97,14 +106,18 @@ console.log(`Key accepted. Free tier: ${d.is_free_tier ?? '?'}, used: $${d.usage
 // 2. Text and photo questions against each model the app would try
 const question = 'My maize leaves have ragged holes and sawdust in the funnel. What is it?';
 const photo = testPhoto();
+console.log('\nText questions (free models):');
 for (const model of models) {
-  console.log(`\n${model}`);
-  console.log(`  text : ${await ask(model, question)}`);
-  console.log(`  photo: ${await ask(model, [
+  console.log(`  ${model}: ${await ask(model, question)}`);
+}
+console.log('\nPhoto questions (paid zero-retention model, needs credit):');
+for (const model of photoModels) {
+  console.log(`  ${model}: ${await ask(model, [
     { type: 'image_url', image_url: { url: photo } },
     { type: 'text', text: 'What colour is this photo?' },
   ])}`);
 }
 
-console.log('\nIf any line says "data policy" or "No endpoints found", turn on free model endpoints at openrouter.ai/settings/privacy.');
+console.log('\n"No endpoints found" means no zero-retention provider serves that model for that request.');
+console.log('A photo failure with 402 means the account has no credit yet: add some at openrouter.ai/settings/credits.');
 console.log('If one model passes both tests, the app will work once deployed with the same key.');
